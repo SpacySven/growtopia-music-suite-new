@@ -30,6 +30,6 @@ exit /b 1
 :done
 echo.
 echo ===============================================
-echo  Done! Now double-click run.bat to start.
+echo  Done! Double-click growtopia_music_suite.py to start.
 echo ===============================================
 pause
