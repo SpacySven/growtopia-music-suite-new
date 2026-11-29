@@ -3051,6 +3051,9 @@ class App:
                                       cursor="hand2", direction="below")
         self.menu_btn["menu"] = self._build_menu(self.menu_btn)
         self.menu_btn.pack(side="right")
+        self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
+        self.instances_btn.pack(side="right", padx=(0, 12))
+        Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
         make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
         Segmented(header, (("1", 1), ("2", 2), ("3", 3)), self.players, lambda: self.set_players(self.players.get()),
                   padx=14, font=FONT).pack(side="right", padx=(0, 12))
@@ -3478,6 +3481,47 @@ class App:
         except Exception:
             pass
         open_in_explorer(self.library_dir)
+
+    # ---------- Growtopia instances ----------
+    def open_instances_menu(self):
+        menu = tk.Menu(self.root, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"],
+                       activebackground=THEME["ACCENT"], activeforeground=contrast_text(THEME["ACCENT"]),
+                       font=FONT, bd=0)
+        for count in (2, 3, 4):
+            menu.add_command(label=f"Open {count} instances", command=lambda n=count: self.launch_instances(n))
+        menu.tk_popup(self.instances_btn.winfo_rootx(),
+                      self.instances_btn.winfo_rooty() + self.instances_btn.winfo_height())
+
+    def launch_instances(self, count):
+        if not IS_WINDOWS:
+            self.status("The instance launcher is available on Windows only.", "warn")
+            return
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback before opening more game windows.", "warn")
+            return
+
+        launcher = APP_DIR / "Growtopia-Multi.ps1"
+        handle = APP_DIR / "handle64.exe"
+        missing = [p.name for p in (launcher, handle) if not p.is_file()]
+        if missing:
+            messagebox.showerror(
+                "Instance launcher files missing",
+                "Place these files beside the Music Suite, then try again:\\n\\n" + "\\n".join(missing),
+                parent=self.root,
+            )
+            return
+
+        try:
+            subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(launcher), "-Count", str(count)],
+                cwd=str(APP_DIR),
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
+            )
+        except OSError as e:
+            messagebox.showerror("Could not open instances", str(e), parent=self.root)
+            return
+        self.status(f"Opening {count} Growtopia instances. Approve the administrator prompt.", "info")
 
     # ---------- tools ----------
     def open_calibrator(self, idx=None):
