@@ -147,7 +147,7 @@ The Music Suite currently supports up to **3 players**. A fourth game window can
 
 ## Two or three players
 
-You need a monitor for each game window (or windows small enough to sit side by side). How to open more than one instance: https://www.youtube.com/watch?v=BBbG8HEWICY
+You need a monitor for each game window (or windows small enough to sit side by side). 
 
 1. Choose **2** or **3** at the top (**Players**), or just double-click a multi-player song.
 2. Import with 2 or 3 players. Each part is loaded into its own player.
