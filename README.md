@@ -10,7 +10,7 @@ Windows only.
 2. Download this project (green **Code** button, then **Download ZIP**) and extract it.
 3. Double-click `install.bat`.
 
-To start the program, double-click `run.bat`.
+To start the program, double-click `growtopia_music_suite.py`. `run.bat` is optional.
 
 <details>
 <summary>Manual install</summary>
