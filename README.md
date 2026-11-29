@@ -135,7 +135,7 @@ If Balanced still leaves out notes, try one more player.
 
 The launcher can open **2, 3, or 4** game windows while keeping the Music Suite able to control them.
 
-1. Download Microsoft's Sysinternals **Handle** and place `handle64.exe` next to the launcher files.
+1. Download [Microsoft Sysinternals Handle](https://learn.microsoft.com/en-us/sysinternals/downloads/handle), extract `handle64.exe`, and place it next to the launcher files.
 2. Double-click `Launch-Growtopia-Instances.bat`.
 3. Choose **2**, **3**, or **4** when prompted, then approve the administrator prompt.
 
