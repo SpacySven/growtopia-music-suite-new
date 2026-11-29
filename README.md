@@ -36,8 +36,8 @@ Load a song from your library, or choose **Import MIDI**. Make sure each player 
 
 ## Multiple Growtopia windows
 
-1. Download [Microsoft Sysinternals Handle](https://learn.microsoft.com/en-us/sysinternals/downloads/handle) and put `handle64.exe` beside the launcher files.
-2. Double-click `Launch-Growtopia-Instances.bat`.
+1. Download [Microsoft Sysinternals Handle](https://learn.microsoft.com/en-us/sysinternals/downloads/handle), extract `handle64.exe`, and put it beside the Music Suite and launcher files.
+2. Click **Open instances** in the Music Suite, or double-click `Launch-Growtopia-Instances.bat`.
 3. Choose **2**, **3**, or **4** and approve the administrator prompt.
 
 The launcher needs administrator access to manage Growtopia's mutex handles. It starts the game windows with normal desktop access so the Music Suite can control them. The Music Suite currently supports up to **3 players**.
