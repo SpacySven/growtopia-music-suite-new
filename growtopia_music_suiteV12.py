@@ -1,0 +1,3807 @@
+# -----------------------------------------------------------------------------
+# =============================================================================
+#   GROWTOPIA MUSIC SUITE
+# =============================================================================
+#
+#   AUTHOR: SpacySven
+#   VERSION: 12.0
+#
+#   - 1, 2 or 3 players. One piano shows every player in its own colour
+#   - Song list with player-count and style filters; maps load by right-click
+#   - MIDI import with three styles. "Balanced" keeps chords together, shares
+#     fast runs between players and slows a part down rather than losing notes
+#   - Arrange the game windows automatically; speed knob in exact 0.05x steps
+#
+# =============================================================================
+# -----------------------------------------------------------------------------
+
+# ---------------------------
+# 1. IMPORTS & SETUP
+# ---------------------------
+
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, colorchooser
+import bisect
+import ctypes
+import json
+import math
+import os
+import platform
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+IS_WINDOWS = platform.system() == "Windows"
+
+try:
+    import pyautogui
+    pyautogui.FAILSAFE = True
+    pyautogui.PAUSE = 0.005
+except Exception:
+    pyautogui = None
+
+try:
+    import pygetwindow as gw
+except Exception:          # not installed, or not supported on this OS
+    gw = None
+
+try:
+    import keyboard
+except Exception:
+    keyboard = None
+
+try:
+    from pynput import mouse as pynput_mouse
+except Exception:
+    pynput_mouse = None
+
+try:
+    import mido
+except Exception:
+    mido = None
+
+APP_NAME = "Growtopia Music Suite"
+APP_VERSION = "12.0"
+APP_DIR = Path(__file__).resolve().parent
+
+# ---------------------------
+# 2. VISUAL THEME
+# ---------------------------
+
+THEME = {
+    "BG": "#07060a",
+    "CARD": "#0f0d13",
+    "PANEL": "#15121a",
+    "PANEL_DARK": "#0b0a0f",
+    "BORDER": "#2a2433",
+    "ACCENT": "#9b30ff",
+    "ACCENT_SOFT": "#7a1ad1",
+    "TEXT": "#f3eaff",
+    "MUTED": "#9c90a8",
+    "ERROR": "#ff6b6b",
+    "SUCCESS": "#39d98a",
+    "WARNING": "#ffc107",
+    "VIS_BG": "#000000",
+    "VIS_GRID": "#1a1a1a",
+    "VIS_NATURAL": "#00e5ff",
+    "VIS_SHARP": "#ff4081",
+    "VIS_FLAT": "#7c4dff",
+    "VIS_RECEPTOR": "#ffffff",
+    "VIS_GLOW": "#ffcc00",
+}
+PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84")       # player 1 red, player 2 blue, player 3 green
+
+# colours you can pick for the program's accent (buttons, sliders, highlights)
+THEME_PRESETS = (
+    ("Purple", "#9b30ff"), ("Blue", "#3b82f6"), ("Cyan", "#0ea5c6"), ("Green", "#22a559"),
+    ("Orange", "#f07a1a"), ("Red", "#e5484d"), ("Pink", "#e2399a"), ("Gold", "#c99a06"),
+)
+
+FONT = ("Segoe UI", 10)
+FONT_BOLD = ("Segoe UI", 10, "bold")
+FONT_LARGE = ("Segoe UI", 15, "bold")
+FONT_SMALL = ("Segoe UI", 9)
+
+# ---------------------------
+# 3. MUSIC CONSTANTS
+# ---------------------------
+
+# The 14 natural notes, lowest -> highest. Flats get a trailing "b", sharps a "#".
+NATURALS = ["c1", "d1", "e1", "f1", "g1", "a", "b", "c", "d", "e", "f", "g", "a2", "b2"]
+NATURAL_COLUMN = {n: i for i, n in enumerate(NATURALS)}
+ALL_NOTES = NATURALS + [n + "b" for n in NATURALS] + [n + "#" for n in NATURALS]
+
+DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, TEMPO_STEP = 1.0, 0.1, 2.5, 0.05
+NOTES_LIST_STEP = 0.15       # seconds between notes in a plain ["c","d",...] song
+
+# MIDI note number -> Growtopia note (the keytar covers MIDI 48..71)
+GT_NOTES = {
+    48: "c1",  49: "c1#", 50: "d1",  51: "d1#", 52: "e1",  53: "f1",
+    54: "f1#", 55: "g1",  56: "g1#", 57: "a",   58: "a#",  59: "b",
+    60: "c",   61: "c#",  62: "d",   63: "d#",  64: "e",   65: "f",
+    66: "f#",  67: "g",   68: "g#",  69: "a2",  70: "a2#", 71: "b2",
+}
+MIDI_LOW, MIDI_HIGH = 48, 71
+
+
+def parse_note(name):
+    """'c1#' -> ('c1', 'sharp'), 'bb' -> ('b', 'flat'), 'b' -> ('b', 'natural').
+    Returns (None, None) for anything that is not a note name."""
+    n = str(name).strip().lower()
+    if n in NATURAL_COLUMN:
+        return n, "natural"
+    if n.endswith("#") and n[:-1] in NATURAL_COLUMN:
+        return n[:-1], "sharp"
+    if n.endswith("b") and n[:-1] in NATURAL_COLUMN:
+        return n[:-1], "flat"
+    return None, None
+
+
+def piano_slot(note):
+    """Where a note sits on a piano: ('white', key) or ('black', position between two white keys).
+    White keys are the 14 naturals. Sharps/flats are black keys; the few that real pianos lack
+    (e#, b#, cb, fb) land on the white key they sound like."""
+    base, acc = parse_note(note)
+    if base is None:
+        return None
+    i, last = NATURAL_COLUMN[base], len(NATURALS) - 1
+    letter = base[0]
+    if acc == "natural":
+        return ("white", i)
+    if acc == "sharp":
+        if letter in "cdfga":
+            return ("black", i + 0.5)
+        return ("white", min(i + 1, last))
+    if letter in "degab":                       # d, e, g, a, b flats are the black keys
+        return ("black", i - 0.5) if i > 0 else ("white", 0)
+    return ("white", max(i - 1, 0))             # cb and fb sound like b and e
+
+
+BLACK_KEYS = [j + 0.5 for j, n in enumerate(NATURALS[:-1]) if n[0] in "cdfga"]
+
+
+# ---------------------------
+# 4. SMALL UTILITIES
+# ---------------------------
+
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def fmt_time(seconds):
+    m, s = divmod(int(max(0, seconds)), 60)
+    return f"{m:02d}:{s:02d}"
+
+
+def snap_tempo(v):
+    return clamp(round(v / TEMPO_STEP) * TEMPO_STEP, MIN_TEMPO, MAX_TEMPO)
+
+
+def unique_path(folder, stem, suffix=".json"):
+    folder = Path(folder)
+    p = folder / f"{stem}{suffix}"
+    n = 2
+    while p.exists():
+        p = folder / f"{stem} ({n}){suffix}"
+        n += 1
+    return p
+
+
+def unique_group(folder, stem, n):
+    """n free file names: <stem>_player1.json ... <stem>_playerN.json (adds (2), (3) if taken)."""
+    folder = Path(folder)
+    k, name = 1, stem
+    while any((folder / f"{name}_player{i}.json").exists() for i in range(1, n + 1)):
+        k += 1
+        name = f"{stem} ({k})"
+    return [folder / f"{name}_player{i}.json" for i in range(1, n + 1)]
+
+
+def safe_filename(name, fallback="untitled"):
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
+    return name or fallback
+
+
+def open_in_explorer(path):
+    path = Path(path)
+    try:
+        if IS_WINDOWS:
+            if path.is_file():
+                subprocess.Popen(["explorer", "/select,", str(path)])
+            else:
+                os.startfile(str(path))            # noqa
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(path if path.is_dir() else path.parent)])
+        else:
+            subprocess.Popen(["xdg-open", str(path if path.is_dir() else path.parent)])
+    except Exception:
+        pass
+
+
+def set_dark_titlebar(win):
+    """Dark native title bar on Windows 10/11 (harmless elsewhere)."""
+    if not IS_WINDOWS:
+        return
+    try:
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        for attr in (20, 19):
+            val = ctypes.c_int(1)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
+                break
+    except Exception:
+        pass
+
+
+def begin_high_res_timer():
+    if IS_WINDOWS:
+        try:
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception:
+            pass
+
+
+def end_high_res_timer():
+    if IS_WINDOWS:
+        try:
+            ctypes.windll.winmm.timeEndPeriod(1)
+        except Exception:
+            pass
+
+
+def settings_dir():
+    base = os.environ.get("APPDATA") or str(Path.home() / ".config")
+    return Path(base) / "GrowtopiaMusicSuite"
+
+
+def default_library_dir():
+    docs = Path.home() / "Documents"
+    legacy = docs / "ETC"                       # folder older versions used
+    return legacy if legacy.is_dir() else docs / "GrowtopiaMusic"
+
+
+# ---------------------------
+# 5. SETTINGS (remembered between runs, stored outside the project folder)
+# ---------------------------
+
+class Settings:
+    DEFAULTS = {
+        "library_dir": "",
+        "tempo": DEFAULT_TEMPO,
+        "loop": False,
+        "topmost": False,
+        "players": 1,
+        "hotkeys": True,
+        "last_song": ["", "", ""],
+        "last_map": ["", "", ""],
+        "geometry": "",
+        "filter": 0,                       # song list: 0 = all, 1/2/3 = that many players
+        "grid_tile": 0.0,
+        "grid_vertical": False,
+        "grid_reverse": False,
+        "grid_lanes": "natural,sharp,flat",
+        "midi_players": 1,
+        "midi_style": "balanced",
+        "midi_gap_single": 0.12,
+        "midi_gap_multi": 0.09,
+        "midi_speed": 1.0,
+        "midi_shift_ms": 45,
+        "midi_stretch": 1.5,
+        "midi_drums": True,
+        "style_filter": "",                # song list: "", "balanced", "stacked" or "sequential"
+        "sort": "name",                    # song list order: name, newest, oldest, longest, shortest
+        "accent": "#9b30ff",               # theme colour
+        "fix_size": True,                  # resize a game window to its map's size when starting
+        "slots": [],                       # remembered window positions, one [x, y, w, h] per player
+    }
+
+    def __init__(self, path=None):
+        self.path = Path(path) if path else settings_dir() / "settings.json"
+        self.data = json.loads(json.dumps(self.DEFAULTS))
+        self.load()
+
+    def load(self):
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        if not isinstance(raw, dict):
+            return
+        # settings from older versions: "players" was a word, or only a dual on/off flag
+        words = {"single": 1, "dual": 2, "trio": 3}
+        if isinstance(raw.get("players"), str):
+            raw["players"] = words.get(raw["players"], 1)
+        elif "players" not in raw and raw.get("dual") is True:
+            raw["players"] = 2
+        for k, default in self.DEFAULTS.items():
+            if k in raw and type(raw[k]) is type(default):
+                self.data[k] = raw[k]
+        for key in ("last_song", "last_map"):
+            vals = [v if isinstance(v, str) else "" for v in list(self.data.get(key, []))[:3]]
+            self.data[key] = vals + [""] * (3 - len(vals))
+        if self.data["players"] not in (1, 2, 3):
+            self.data["players"] = 1
+        clean = []
+        for r in self.data.get("slots", [])[:3]:
+            try:
+                clean.append([int(v) for v in r][:4] if len(r) >= 4 else [])
+            except (TypeError, ValueError):
+                clean.append([])
+        self.data["slots"] = clean
+
+    def save(self):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except Exception:
+            pass
+
+    def __getitem__(self, k):
+        return self.data[k]
+
+    def __setitem__(self, k, v):
+        self.data[k] = v
+
+
+# ---------------------------
+# 6. SONGS, NOTE MAPS, LIBRARY
+# ---------------------------
+
+class SongData:
+    """A parsed song: a time-sorted list of (time, kind, value) events.
+    kind is 'note' (value = note name) or 'pos' (value = (x, y) screen click)."""
+
+    def __init__(self, kind, events, skipped=0):
+        self.kind = kind                      # "notes" | "timed-notes" | "recorded"
+        self.events = sorted(events, key=lambda e: e[0])
+        self.times = [e[0] for e in self.events]
+        self.skipped = skipped
+        self.duration = self.times[-1] if self.times else 0.0
+
+    @property
+    def needs_map(self):
+        return self.kind in ("notes", "timed-notes")
+
+    def note_names(self):
+        return {v for _, k, v in self.events if k == "note"}
+
+
+def parse_song(data):
+    """Turn loaded JSON into a SongData, or raise ValueError with a plain message."""
+    if not isinstance(data, list) or not data:
+        raise ValueError("A song file must be a non-empty list of notes.")
+    first = data[0]
+    events, skipped = [], 0
+    if isinstance(first, str):
+        kind = "notes"
+        for i, item in enumerate(data):
+            name = item.strip().lower() if isinstance(item, str) else ""
+            if name:
+                events.append((i * NOTES_LIST_STEP, "note", name))
+            else:
+                skipped += 1
+    elif isinstance(first, dict) and "position" in first:
+        kind = "recorded"
+        for ev in data:
+            try:
+                x, y = ev["position"][0], ev["position"][1]
+                events.append((float(ev.get("time", 0)), "pos", (int(x), int(y))))
+            except Exception:
+                skipped += 1
+    elif isinstance(first, dict) and "note" in first:
+        kind = "timed-notes"
+        for ev in data:
+            try:
+                name = str(ev["note"]).strip().lower()
+                t = float(ev.get("time", 0))
+                if name and t >= 0 and math.isfinite(t):
+                    events.append((t, "note", name))
+                else:
+                    skipped += 1
+            except Exception:
+                skipped += 1
+    else:
+        raise ValueError("Unknown song format.")
+    if not events:
+        raise ValueError("No playable notes were found in this song.")
+    return SongData(kind, events, skipped)
+
+
+def _clean_points(d):
+    out = {}
+    for k, v in d.items():
+        try:
+            if isinstance(v, (list, tuple)) and len(v) >= 2:
+                x, y = float(v[0]), float(v[1])
+                if math.isfinite(x) and math.isfinite(y):
+                    out[str(k).strip().lower()] = (int(round(x)), int(round(y)))
+        except Exception:
+            continue
+    return out
+
+
+class NoteMap:
+    """Where every note lives on screen.
+    relative=True  -> positions are measured from the game window's top-left corner,
+                      so the window can be anywhere (but must keep the same size).
+    relative=False -> old-style absolute screen positions."""
+
+    def __init__(self, notes, relative=False, window=None):
+        self.notes = dict(notes)
+        self.relative = bool(relative)
+        self.window = window if isinstance(window, dict) else None   # left/top/width/height at calibration
+
+    @classmethod
+    def from_json(cls, data):
+        if not isinstance(data, dict):
+            raise ValueError("A note map must be a JSON object.")
+        if isinstance(data.get("notes"), dict):
+            notes = _clean_points(data["notes"])
+            relative = bool(data.get("relative", False))
+            window = data.get("window")
+        else:                                               # old flat format
+            notes, relative, window = _clean_points(data), False, None
+        if not notes:
+            raise ValueError("This note map has no usable positions.")
+        ok_window = isinstance(window, dict) and all(
+            isinstance(window.get(k), (int, float)) for k in ("left", "top", "width", "height"))
+        if not ok_window:
+            window = None
+        return cls(notes, relative, window)
+
+    def to_json(self):
+        out = {"format": "growtopia-notemap", "version": 2, "relative": self.relative}
+        if self.window:
+            out["window"] = self.window
+        out["notes"] = {k: [int(v[0]), int(v[1])] for k, v in self.notes.items()}
+        return out
+
+    def points_center(self):
+        if not self.notes:
+            return None
+        xs = [p[0] for p in self.notes.values()]
+        ys = [p[1] for p in self.notes.values()]
+        return (sum(xs) / len(xs), sum(ys) / len(ys))
+
+
+def read_json(path):
+    with open(path, "r", encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def read_any(path):
+    """Load a .json file and work out whether it is a song or a note map.
+    Returns ("song", SongData) or ("map", NoteMap); raises ValueError if neither."""
+    try:
+        data = read_json(path)
+    except Exception as e:
+        raise ValueError(f"Could not read {Path(path).name}: {e}")
+    if isinstance(data, list):
+        return "song", parse_song(data)
+    if isinstance(data, dict):
+        return "map", NoteMap.from_json(data)
+    raise ValueError(f"{Path(path).name} is not a song or a note map.")
+
+
+class LibraryEntry:
+    def __init__(self, path, kind, info):
+        self.path = Path(path)
+        self.name = self.path.stem
+        self.kind = kind          # "song" | "map"
+        self.info = info          # song: (notes, seconds)  map: relative(bool)
+        self.mtime = 0.0          # when the file was last changed (used to sort by newest / oldest)
+
+
+def scan_library(roots, max_files=1500, max_bytes=3_000_000, max_depth=3):
+    """Find songs and note maps in the given folders (recursively, a few levels deep)."""
+    songs, maps, seen, count = [], [], set(), 0
+    for root in roots:
+        root = Path(root)
+        if not root.is_dir():
+            continue
+        base_depth = len(root.parts)
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if not d.startswith((".", "__"))]
+            if len(Path(dirpath).parts) - base_depth >= max_depth:
+                dirnames[:] = []
+            for fn in sorted(filenames):
+                if not fn.lower().endswith(".json"):
+                    continue
+                p = Path(dirpath) / fn
+                try:
+                    key = str(p.resolve()).lower()
+                    st = p.stat()
+                    if key in seen or st.st_size > max_bytes:
+                        continue
+                    seen.add(key)
+                    count += 1
+                    if count > max_files:
+                        return songs, maps
+                    kind, obj = read_any(p)
+                except Exception:
+                    continue
+                if kind == "song":
+                    entry = LibraryEntry(p, "song", (len(obj.events), obj.duration))
+                    songs.append(entry)
+                else:
+                    entry = LibraryEntry(p, "map", obj.relative)
+                    maps.append(entry)
+                entry.mtime = st.st_mtime
+    songs.sort(key=lambda e: e.name.lower())
+    maps.sort(key=lambda e: e.name.lower())
+    return songs, maps
+
+
+PLAYER_SUFFIX = re.compile(r"^(?P<base>.+)_player(?P<n>[123])$", re.IGNORECASE)
+
+
+# ---------------------------
+# 7. GAME WINDOW HELPERS
+# ---------------------------
+
+def _win_id(w):
+    return getattr(w, "_hWnd", id(w))
+
+
+def win_rect(w):
+    return (int(w.left), int(w.top), int(w.width), int(w.height))
+
+
+def list_game_windows():
+    """All Growtopia windows, sorted left-to-right. Your own file explorer / browser
+    windows that merely contain the word 'growtopia' are ignored."""
+    if gw is None:
+        return []
+    try:
+        wins = list(gw.getAllWindows())
+    except Exception:
+        return []
+    exact = [w for w in wins if getattr(w, "title", "") == "Growtopia"]
+    if exact:
+        found = exact
+    else:
+        found = []
+        for w in wins:
+            t = getattr(w, "title", "") or ""
+            low = t.lower()
+            if low.startswith("growtopia") and "suite" not in low and "music" not in low:
+                found.append(w)
+    out = []
+    for w in found:
+        try:
+            if w.isMinimized or (w.width > 100 and w.height > 100):
+                out.append(w)
+        except Exception:
+            continue
+    try:
+        out.sort(key=lambda w: (w.left, w.top))
+    except Exception:
+        pass
+    return out
+
+
+def window_at(x, y):
+    for w in list_game_windows():
+        try:
+            l, t, ww, hh = win_rect(w)
+            if l <= x < l + ww and t <= y < t + hh:
+                return w
+        except Exception:
+            continue
+    return None
+
+
+def pick_window(candidates, saved=None, point=None):
+    """Choose the right game window when more than one is open (dual mode)."""
+    if not candidates:
+        return None
+    if saved:
+        sx, sy = saved["left"], saved["top"]
+        return min(candidates, key=lambda w: abs(w.left - sx) + abs(w.top - sy))
+    if point:
+        for w in candidates:
+            l, t, ww, hh = win_rect(w)
+            if l <= point[0] < l + ww and t <= point[1] < t + hh:
+                return w
+        return min(candidates, key=lambda w: abs(w.left + w.width / 2 - point[0]) + abs(w.top + w.height / 2 - point[1]))
+    return candidates[0]
+
+
+def focus_window(w):
+    """Bring a window to the front. pygetwindow sometimes raises even when it worked,
+    so errors are ignored and a second method is tried."""
+    try:
+        if w.isMinimized:
+            w.restore()
+            time.sleep(0.25)
+    except Exception:
+        pass
+    try:
+        w.activate()
+    except Exception:
+        if IS_WINDOWS:
+            try:
+                ctypes.windll.user32.SetForegroundWindow(_win_id(w))
+            except Exception:
+                pass
+
+
+def do_click(x, y):
+    if pyautogui is None:
+        raise RuntimeError("pyautogui is not installed (run install.bat)")
+    pyautogui.click(int(x), int(y))
+
+
+def is_failsafe(exc):
+    return pyautogui is not None and isinstance(exc, getattr(pyautogui, "FailSafeException", ()))
+
+
+DEFAULT_WINDOW = (1280, 720)
+
+
+def monitor_rects(root=None):
+    """Every screen as (left, top, width, height), the primary one first."""
+    rects = []
+    if IS_WINDOWS:
+        try:
+            class RECT(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+            proc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_void_p)
+
+            def cb(_h, _dc, rc, _d):
+                r = rc.contents
+                rects.append((r.left, r.top, r.right - r.left, r.bottom - r.top))
+                return 1
+            ctypes.windll.user32.EnumDisplayMonitors(0, 0, proc(cb), 0)
+        except Exception:
+            rects = []
+    if not rects and root is not None:
+        rects = [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
+    rects.sort(key=lambda r: (r[0] != 0 or r[1] != 0, r[0], r[1]))        # primary (0, 0) first
+    return rects or [(0, 0, 1920, 1080)]
+
+
+def plan_layout(wanted, monitors):
+    """Where each player's game window should go.
+    wanted[i] is the (left, top, width, height) remembered for that player, or None.
+    Remembered spots that are different from each other are kept. Everyone else gets the top-left
+    corner of a screen of their own, and when there are more windows than screens they are tiled."""
+    n = len(wanted)
+    mons = monitors or [(0, 0, 1920, 1080)]
+    rects = [None] * n
+    seen = []
+    for i, r in enumerate(wanted):
+        if r and all(abs(r[0] - s[0]) > 20 or abs(r[1] - s[1]) > 20 for s in seen):
+            rects[i] = tuple(int(v) for v in r)
+            seen.append(rects[i])
+    default = next((tuple(r[2:4]) for r in wanted if r), DEFAULT_WINDOW)
+
+    def on_screen(m, r):
+        ml, mt, mw, mh = mons[m]
+        return ml <= r[0] < ml + mw and mt <= r[1] < mt + mh
+    for i in range(n):
+        if rects[i] is not None:
+            continue
+        w, h = (wanted[i][2], wanted[i][3]) if wanted[i] else default
+        empty = [m for m in range(len(mons)) if not any(r and on_screen(m, r) for r in rects)]
+        m = empty[0] if empty else i % len(mons)
+        ml, mt, mw, mh = mons[m]
+        already = sum(1 for r in rects if r and on_screen(m, r))
+        per_row, per_col = max(1, mw // w), max(1, mh // h)
+        if already < per_row * per_col:                                   # still room: tile it
+            rects[i] = (ml + (already % per_row) * w, mt + (already // per_row) * h, w, h)
+        else:                                                             # screen is full: cascade, never off-screen
+            k = already - per_row * per_col + 1
+            rects[i] = (ml + min(48 * k, max(0, mw - w)), mt + min(48 * k, max(0, mh - h)), w, h)
+    return rects
+
+
+def move_window(w, rect):
+    """Put a game window at (left, top, width, height). Returns True when it ended up there."""
+    l, t, ww, hh = rect
+    try:
+        if w.isMinimized:
+            w.restore()
+            time.sleep(0.2)
+        w.resizeTo(int(ww), int(hh))
+        w.moveTo(int(l), int(t))
+        time.sleep(0.1)
+        cl, ct, cw, ch = win_rect(w)
+        return abs(cl - l) <= 12 and abs(ct - t) <= 12 and abs(cw - ww) <= 4 and abs(ch - hh) <= 4
+    except Exception:
+        return False
+
+
+# ---------------------------
+# 8. MIDI IMPORT
+# ---------------------------
+
+MIDI_STYLES = ("balanced", "stacked", "sequential")
+STYLE_LABELS = {"balanced": "balanced", "stacked": "stacked", "sequential": "one by one"}
+CHORD_WINDOW = 0.015            # notes this close together count as one chord (seconds)
+
+
+class MidiResult:
+    """What an import produced: one note list per player, plus numbers to show the user."""
+
+    def __init__(self, parts, shift, stats, style, players):
+        self.parts, self.shift, self.stats = parts, shift, stats
+        self.style, self.players = style, players
+
+    def summary(self):
+        s = self.stats
+        who = "1 player" if self.players == 1 else f"{self.players} players"
+        text = f"{STYLE_LABELS[self.style].capitalize()}, {who}: {s['kept']} of {s['notes']} notes"
+        if s["dropped"]:
+            text += f" ({s['dropped']} left out)"
+        if s.get("stretched", 0) >= 0.05:
+            text += f". Very fast parts slowed down by {s['stretched']:.1f} s in total"
+        elif s["max_shift"] >= 0.005:
+            text += f". Biggest timing shift {int(round(s['max_shift'] * 1000))} ms"
+        return text + "."
+
+
+def _midi_notes(path, ignore_drums=True, time_scale=1.0):
+    """[(time, pitch, velocity)] of every note-on in the file."""
+    if mido is None:
+        raise RuntimeError("The 'mido' package is missing. Run install.bat again (or: python -m pip install mido).")
+    mid = mido.MidiFile(path)
+    t, out = 0.0, []
+    for msg in mid:
+        t += msg.time * time_scale
+        if msg.type == "note_on" and msg.velocity > 0:
+            if ignore_drums and getattr(msg, "channel", 0) == 9:
+                continue
+            out.append((t, msg.note, msg.velocity))
+    if not out:
+        raise ValueError("No notes found in this MIDI file" + (" (drum tracks are ignored)." if ignore_drums else "."))
+    return out
+
+
+def _best_octave_shift(pitches):
+    """Octave shift that fits the most notes in the keytar range (ties -> closest to the middle)."""
+    center = (MIDI_LOW + MIDI_HIGH) / 2
+    best, best_score = 0, None
+    for shift in range(-48, 49, 12):
+        shifted = [p + shift for p in pitches]
+        in_range = sum(1 for n in shifted if MIDI_LOW <= n <= MIDI_HIGH)
+        score = (in_range, -abs(sum(shifted) / len(shifted) - center))
+        if best_score is None or score > best_score:
+            best, best_score = shift, score
+    return best
+
+
+def _fold(note):
+    while note < MIDI_LOW:
+        note += 12
+    while note > MIDI_HIGH:
+        note -= 12
+    return note
+
+
+def _onsets(notes, window=CHORD_WINDOW):
+    """Group notes that start together: [(time, [(pitch, velocity), ...])], unique pitches per group."""
+    groups = []
+    for t, pitch, vel in sorted(notes, key=lambda n: n[0]):
+        if groups and t - groups[-1][0] <= window:
+            members = groups[-1][1]
+            for i, (p, v) in enumerate(members):
+                if p == pitch:
+                    members[i] = (p, max(v, vel))
+                    break
+            else:
+                members.append((pitch, vel))
+        else:
+            groups.append((t, [(pitch, vel)]))
+    return groups
+
+
+def _ceil_ms(t):
+    return math.ceil(t * 1000 - 1e-6) / 1000.0
+
+
+def _as_events(part):
+    return [{"time": round(t, 3), "note": GT_NOTES[p] if isinstance(p, int) else p} for t, p in part]
+
+
+def _push_apart(events, min_gap):
+    """Classic fix: no two notes of one player closer than min_gap (notes slide later).
+    Returns (events, biggest slide)."""
+    out, last, worst = [], -1e9, 0.0
+    for t, note in sorted(events, key=lambda e: e[0]):
+        t2 = max(t, last + min_gap)
+        worst = max(worst, t2 - t)
+        out.append((t2, note))
+        last = t2
+    return out, worst
+
+
+def _rank_voices(notes):
+    """Most important first: top voice, bottom voice, then louder inner notes."""
+    ordered = sorted(notes, key=lambda n: n[0])
+    if len(ordered) <= 2:
+        return sorted(ordered, key=lambda n: -n[0])
+    top, bottom, inner = ordered[-1], ordered[0], ordered[1:-1]
+    inner.sort(key=lambda n: (-n[1], -n[0]))
+    return [top, bottom] + inner
+
+
+def schedule_balanced(groups, players, min_gap, max_delay, stretch=0.0):
+    """Spread notes over the players so that
+       - chord notes start at the same moment, each on its own player
+       - a player never clicks twice within min_gap, so fast runs are shared between players
+       - nothing starts later than max_delay after it should
+       - when it is simply too fast for the players, the music slows down for that part and
+         everything after it moves later (up to `stretch` seconds in total) instead of losing notes.
+         Only when that is used up are the least important voices left out."""
+    free = [-1e9] * players                    # when each player can click again
+    parts = [[] for _ in range(players)]
+    st = {"notes": 0, "kept": 0, "dropped": 0, "delayed": 0, "max_shift": 0.0, "stretched": 0.0}
+    eps = 1e-6
+    shift = 0.0                                # time added so far by slowing down
+    for t, notes in groups:
+        ranked = _rank_voices(notes)
+        st["notes"] += len(ranked)
+        order = sorted(range(players), key=lambda p: (free[p], p))
+        k = min(len(ranked), players)
+        t0 = _ceil_ms(t + shift)               # the note's own moment on the 1 ms grid
+        keep, T = 0, t0
+        for kk in range(k, 0, -1):
+            cand = _ceil_ms(max(t0, free[order[kk - 1]]))
+            if cand - t0 <= max_delay + eps:
+                keep, T = kk, cand
+                break
+        if keep == 0 and stretch > 0:          # every player is busy: slow down instead of dropping
+            cand = _ceil_ms(max(t0, free[order[k - 1]]))
+            if shift + (cand - t0) <= stretch + eps:
+                shift += cand - t0
+                keep, T = k, cand
+        st["dropped"] += len(ranked) - keep
+        if keep == 0:
+            continue
+        voices = sorted(ranked[:keep], key=lambda n: -n[0])              # top voice first
+        avail = [p for p in range(players) if free[p] <= T + eps]
+        if keep == 1:
+            chosen = [avail[0]]
+        elif keep == len(avail):
+            chosen = avail
+        else:                                                           # spread: top low index, bottom high index
+            chosen = sorted({avail[round(j * (len(avail) - 1) / (keep - 1))] for j in range(keep)})
+            if len(chosen) < keep:
+                chosen = avail[:keep]
+        for (pitch, _vel), p in zip(voices, chosen):
+            parts[p].append((T, pitch))
+            free[p] = T + min_gap
+        st["kept"] += keep
+        base = _ceil_ms(t + shift)
+        if T - base > eps:
+            st["delayed"] += 1
+            st["max_shift"] = max(st["max_shift"], T - base)
+    st["stretched"] = shift
+    return parts, st
+
+
+def _arrange_stacked(groups, players, min_gap):
+    parts = [[] for _ in range(players)]
+    dropped = 0
+    for t, notes in groups:
+        pitches = sorted(p for p, _ in notes)
+        if players == 2:
+            if len(pitches) > 2:
+                dropped += len(pitches) - 2
+                pitches = [pitches[0], pitches[-1]]
+            if len(pitches) == 1:
+                parts[0].append((t, pitches[0]))
+            else:
+                low, high = pitches[0], pitches[-1]
+                parts[0].append((t, high))
+                parts[1].append((t, low - 12 if low - 12 >= MIDI_LOW else low))
+        else:
+            if len(pitches) == 1:
+                parts[0].append((t, pitches[0]))
+            elif len(pitches) == 2:
+                parts[0].append((t, pitches[-1]))
+                parts[2].append((t, pitches[0]))
+            else:
+                chosen = [pitches[0], pitches[len(pitches) // 2], pitches[-1]]
+                dropped += len(pitches) - 3
+                parts[0].append((t, chosen[2]))
+                parts[1].append((t, chosen[1]))
+                parts[2].append((t, chosen[0]))
+    return parts, dropped
+
+
+def _arrange_sequential(groups, players, stagger=0.035):
+    parts = [[] for _ in range(players)]
+    rotation = 0
+    for t, notes in groups:
+        chord = sorted((p for p, _ in notes), reverse=True)
+        for j, pitch in enumerate(chord):
+            parts[(rotation + j) % players].append((t + j * stagger, pitch))
+        rotation = (rotation + max(1, len(chord))) % players
+    return parts
+
+
+def convert_midi(path, players=1, style="balanced", min_gap=None, ignore_drums=True, time_scale=1.0, max_delay=0.045,
+                 stretch=1.5):
+    """Turn a MIDI file into one note list per player (JSON-ready dicts)."""
+    if players not in (1, 2, 3):
+        raise ValueError("Players must be 1, 2 or 3.")
+    if style not in MIDI_STYLES:
+        raise ValueError("Unknown style.")
+    if style == "sequential" and players == 1:
+        raise ValueError("'One by one' needs two or three players.")
+    if min_gap is None:
+        min_gap = 0.12 if players == 1 else 0.09
+    raw = _midi_notes(path, ignore_drums, time_scale)
+    shift = _best_octave_shift([p for _, p, _ in raw])
+    notes = [(t, _fold(p + shift), v) for t, p, v in raw]
+    total = len(notes)
+    stats = {"notes": total, "kept": 0, "dropped": 0, "delayed": 0, "max_shift": 0.0, "stretched": 0.0}
+    groups = _onsets(notes)
+    stats["notes"] = sum(len(n) for _, n in groups)               # same pitch twice at once counts once
+
+    if style == "balanced":
+        parts, st = schedule_balanced(groups, players, min_gap, max_delay, stretch)
+        stats.update(st)
+        out = [_as_events(p) for p in parts]
+    else:
+        if style == "stacked" and players == 1:
+            parts, _ = [[(t, p) for t, ns in groups for p, _ in ns]], 0
+        elif style == "stacked":
+            parts, _ = _arrange_stacked(groups, players, min_gap)
+        else:
+            parts = _arrange_sequential(groups, players)
+        pushed, worst = [], 0.0
+        for part in parts:
+            fixed, w = _push_apart([(t, GT_NOTES[p]) for t, p in part], min_gap)
+            pushed.append(fixed)
+            worst = max(worst, w)
+        out = [_as_events(p) for p in pushed]
+        stats["kept"] = sum(len(p) for p in out)
+        stats["dropped"] = max(0, stats["notes"] - stats["kept"])
+        stats["max_shift"] = worst
+    if not any(out):
+        raise ValueError("Nothing playable came out of this file.")
+    return MidiResult(out, shift, stats, style, players)
+
+
+# ---------------------------
+# 9. TRACKS + PLAYBACK ENGINE
+# ---------------------------
+
+class Track:
+    """One player (one Growtopia window): its song, its note map, its progress."""
+
+    def __init__(self, index):
+        self.index = index
+        self.song = None
+        self.song_path = None
+        self.song_name = ""
+        self.notemap = None
+        self.map_path = None
+        self.map_name = ""
+        self.played = 0
+        self.origin = (0, 0)          # where the game window's top-left is right now
+        self.window_info = None
+
+    @property
+    def label(self):
+        return f"Player {self.index + 1}"
+
+    def xy(self, note):
+        """Absolute screen position of a note, or None if the map doesn't have it."""
+        if not self.notemap:
+            return None
+        p = self.notemap.notes.get(note)
+        if p is None:
+            return None
+        if self.notemap.relative:
+            return (p[0] + self.origin[0], p[1] + self.origin[1])
+        return (p[0], p[1])
+
+    def missing_notes(self):
+        if not (self.song and self.notemap):
+            return []
+        return sorted(n for n in self.song.note_names() if n not in self.notemap.notes)
+
+
+def locate_window(track, used, restore=False, fix_size=False):
+    """Find this player's game window and work out where its notes are on screen.
+    restore=True is only used when playback starts (it un-minimizes the window).
+    Returns {"window", "origin", "level" ('ok'|'warn'), "text"}."""
+    nm = track.notemap
+    wins = [w for w in list_game_windows() if _win_id(w) not in used]
+    saved = nm.window if nm else None
+    saved_origin = (saved["left"], saved["top"]) if saved else (0, 0)
+
+    if nm is not None and nm.relative:
+        w = pick_window(wins, saved=saved) if wins else None
+        if w is None:
+            why = "Window detection is unavailable" if gw is None else "Game window not found"
+            return {"window": None, "origin": saved_origin, "level": "warn",
+                    "text": f"{why}. Using the position saved in the map."}
+        try:
+            if w.isMinimized:
+                if restore:
+                    focus_window(w)
+                    time.sleep(0.3)
+                else:
+                    return {"window": w, "origin": saved_origin, "level": "warn",
+                            "text": "Game window is minimized."}
+            l, t, ww, hh = win_rect(w)
+        except Exception:
+            return {"window": None, "origin": saved_origin, "level": "warn",
+                    "text": "Could not read the game window. Using the saved position."}
+        resized = False
+        if saved and restore and fix_size and (abs(ww - saved["width"]) > 2 or abs(hh - saved["height"]) > 2):
+            try:                                              # put the window back to the size the map was made at
+                w.resizeTo(int(saved["width"]), int(saved["height"]))
+                time.sleep(0.2)
+                l, t, ww, hh = win_rect(w)
+                resized = abs(ww - saved["width"]) <= 2 and abs(hh - saved["height"]) <= 2
+            except Exception:
+                pass
+        if saved and (abs(ww - saved["width"]) > 2 or abs(hh - saved["height"]) > 2):
+            return {"window": w, "origin": (l, t), "level": "warn",
+                    "text": f"Game window is {ww}x{hh} but the map was made at "
+                            f"{int(saved['width'])}x{int(saved['height'])}. Notes may be off."}
+        return {"window": w, "origin": (l, t), "level": "ok", "resized": resized,
+                "text": f"Game window found ({ww}x{hh}) at {l}, {t}."}
+
+    # absolute map (old style) or recorded clicks: positions are fixed on screen
+    point = nm.points_center() if nm else None
+    w = pick_window(wins, point=point) if wins else None
+    if w is None:
+        return {"window": None, "origin": (0, 0), "level": "warn",
+                "text": "Game window not found. Clicking at the saved screen positions."}
+    return {"window": w, "origin": (0, 0), "level": "ok", "text": "Game window found."}
+
+
+class Engine:
+    """Runs the songs. One background thread, one clock, any number of tracks.
+    The UI never gets touched from that thread: it just reads .state/.pos/.played
+    and the .messages queue from the Tk thread."""
+
+    IDLE, PLAYING, PAUSED = "idle", "playing", "paused"
+
+    def __init__(self):
+        self.tracks = []
+        self.tempo = DEFAULT_TEMPO
+        self.loop = False
+        self.state = self.IDLE
+        self.pos = 0.0                  # song position in seconds (where Start will begin when idle)
+        self.end_reason = ""            # "finished" | "stopped" | "failsafe" | "error: ..."
+        self.fix_size = True            # resize a window to its map's size when starting
+        self.messages = queue.Queue()   # (level, text) from the worker thread
+        self._gen = 0
+        self._seek_req = None
+        self._lock = threading.Lock()
+
+    # ---- information ----
+    @property
+    def active(self):
+        return [t for t in self.tracks if t.song]
+
+    @property
+    def duration(self):
+        return max((t.song.duration for t in self.active), default=0.0)
+
+    def preflight(self):
+        """(error_text or None, [warning_text, ...]) - checked before Start."""
+        active = self.active
+        if not active:
+            return "Load a song first.", []
+        warns = []
+        for t in active:
+            if t.song.needs_map:
+                if not t.notemap:
+                    return f"{t.label} needs a note map. Load one or press Calibrate.", []
+                miss = t.missing_notes()
+                if miss:
+                    shown = ", ".join(miss[:6]) + ("..." if len(miss) > 6 else "")
+                    warns.append(f"{t.label}: {len(miss)} note(s) are not in the map and will be skipped ({shown}).")
+        return None, warns
+
+    # ---- controls (call from the UI thread) ----
+    def start(self):
+        with self._lock:
+            if self.state == self.PAUSED:
+                self.state = self.PLAYING
+                return
+            if self.state != self.IDLE:
+                return
+            if self.pos >= self.duration:
+                self.pos = 0.0
+            self._gen += 1
+            gen = self._gen
+            self._seek_req = None
+            self.end_reason = ""
+            self.state = self.PLAYING
+            threading.Thread(target=self._run, args=(gen,), daemon=True).start()
+
+    def toggle_pause(self):
+        with self._lock:
+            if self.state == self.PLAYING:
+                self.state = self.PAUSED
+            elif self.state == self.PAUSED:
+                self.state = self.PLAYING
+
+    def stop(self, reason="stopped"):
+        with self._lock:
+            self._gen += 1                 # tells any running worker to quit
+            if self.state != self.IDLE:
+                self.end_reason = reason
+            self.state = self.IDLE
+            self.pos = 0.0
+            self._seek_req = None
+            for t in self.tracks:
+                t.played = 0
+
+    def seek(self, t):
+        t = clamp(float(t), 0.0, self.duration)
+        with self._lock:
+            self.pos = t
+            if self.state == self.IDLE:
+                for tr in self.tracks:
+                    tr.played = bisect.bisect_left(tr.song.times, t - 1e-9) if tr.song else 0
+            else:
+                self._seek_req = t
+
+    # ---- worker thread ----
+    def _post(self, level, text):
+        self.messages.put((level, text))
+
+    def _prepare(self, active):
+        used, to_focus = set(), []
+        for tr in active:
+            info = locate_window(tr, used, restore=True, fix_size=self.fix_size)
+            tr.origin, tr.window_info = info["origin"], info
+            if info.get("resized"):
+                self._post("info", f"{tr.label}: window resized to match its note map.")
+            if info["window"] is not None:
+                used.add(_win_id(info["window"]))
+                to_focus.append(info["window"])
+            if info["level"] != "ok":
+                self._post("warn", f"{tr.label}: {info['text']}")
+        for w in to_focus:
+            focus_window(w)
+        if to_focus:
+            time.sleep(0.35)
+
+    def _recount(self, active, pos):
+        for tr in active:
+            tr.played = bisect.bisect_left(tr.song.times, pos - 1e-9)
+
+    def _wait(self, seconds, gen):
+        end = time.perf_counter() + seconds
+        while time.perf_counter() < end:
+            if gen != self._gen:
+                return False
+            time.sleep(0.02)
+        return gen == self._gen
+
+    def _run(self, gen):
+        reason, errors = "finished", 0
+        try:
+            active = self.active
+            self._prepare(active)
+            events = []
+            for order, tr in enumerate(active):
+                for t, kind, val in tr.song.events:
+                    events.append((t, order, tr, kind, val))
+            events.sort(key=lambda e: (e[0], e[1]))
+            times = [e[0] for e in events]
+            n = len(events)
+            pos = self.pos
+            i = bisect.bisect_left(times, pos - 1e-9)
+            self._recount(active, pos)
+            last = time.perf_counter()
+            halted = False
+            while gen == self._gen and not halted:
+                req = self._seek_req
+                if req is not None:
+                    self._seek_req = None
+                    pos = req
+                    i = bisect.bisect_left(times, pos - 1e-9)
+                    self._recount(active, pos)
+                    self.pos = pos
+                    last = time.perf_counter()
+                if self.state == self.PAUSED:
+                    time.sleep(0.02)
+                    last = time.perf_counter()
+                    continue
+                now = time.perf_counter()
+                pos += (now - last) * self.tempo        # tempo changes apply smoothly
+                last = now
+                self.pos = pos
+                while (i < n and times[i] <= pos and gen == self._gen
+                       and self._seek_req is None and self.state == self.PLAYING):
+                    _, _, tr, kind, val = events[i]
+                    try:
+                        xy = val if kind == "pos" else tr.xy(val)
+                        if xy is not None:
+                            do_click(xy[0], xy[1])
+                        tr.played += 1
+                        errors = 0
+                    except Exception as e:
+                        if is_failsafe(e):
+                            reason, halted = "failsafe", True
+                            break
+                        errors += 1
+                        if errors >= 5:
+                            reason, halted = f"error: {e}", True
+                            break
+                    i += 1
+                if halted or gen != self._gen:
+                    break
+                if i >= n:
+                    if self.loop:
+                        if not self._wait(0.6, gen):
+                            break
+                        pos, i = 0.0, 0
+                        self._recount(active, 0.0)
+                        self.pos = 0.0
+                        last = time.perf_counter()
+                        continue
+                    break
+                wait = (times[i] - pos) / max(self.tempo, 0.05)
+                time.sleep(0.001 if wait < 0.02 else 0.01)
+        except Exception as e:
+            reason = f"error: {e}"
+        finally:
+            with self._lock:
+                if gen == self._gen:               # not already stopped/restarted by the UI
+                    self.state = self.IDLE
+                    self.pos = 0.0
+                    self.end_reason = reason
+
+
+# ---------------------------
+# 10. UI BUILDING BLOCKS
+# ---------------------------
+
+def _shade(hex_color, factor):
+    hex_color = hex_color.lstrip("#")
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
+    return "#{:02x}{:02x}{:02x}".format(*(int(clamp(c * factor, 0, 255)) for c in (r, g, b)))
+
+
+def make_button(parent, text, command, kind="secondary", accent=None, width=None, font=FONT_BOLD, padx=12):
+    """Flat button with hover. kind: primary | secondary | warn | ghost | success."""
+    accent = accent or THEME["ACCENT"]
+
+    def look(k):
+        return {
+            "primary": (accent, contrast_text(accent), _shade(accent, 0.82)),
+            "secondary": (THEME["PANEL"], accent, THEME["BORDER"]),
+            "warn": (THEME["WARNING"], "#000000", "#e0a800"),
+            "success": (THEME["SUCCESS"], "#000000", "#2fb872"),
+            "ghost": (parent.cget("bg"), THEME["MUTED"], THEME["PANEL"]),
+            "disabled": (THEME["PANEL"], "#4d4559", THEME["PANEL"]),
+        }[k]
+
+    bg, fg, hover = look(kind)
+    b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=hover,
+                  activeforeground=fg, disabledforeground="#4d4559", relief="flat", bd=0,
+                  padx=padx, pady=5, cursor="hand2", font=font, highlightthickness=0, width=width or 0)
+    b._look = (bg, hover)
+
+    def restyle(new_kind):
+        nbg, nfg, nhover = look(new_kind)
+        b._look = (nbg, nhover)
+        b.config(bg=nbg, fg=nfg, activebackground=nhover, activeforeground=nfg)
+    b.restyle = restyle
+
+    def set_enabled(enabled, kind_when_enabled):
+        b.config(state="normal" if enabled else "disabled")
+        restyle(kind_when_enabled if enabled else "disabled")
+    b.set_enabled = set_enabled
+    b.bind("<Enter>", lambda e: b.config(bg=b._look[1]) if str(b["state"]) == "normal" else None)
+    b.bind("<Leave>", lambda e: b.config(bg=b._look[0]))
+    return b
+
+
+def make_entry(parent, textvariable=None, width=20):
+    return tk.Entry(parent, textvariable=textvariable, width=width, bg=THEME["PANEL"], fg=THEME["TEXT"],
+                    insertbackground=THEME["TEXT"], relief="flat", font=FONT, highlightthickness=1,
+                    highlightbackground=THEME["BORDER"], highlightcolor=THEME["ACCENT"])
+
+
+def blend(c1, c2, f):
+    """Mix two #rrggbb colours. f=0 -> c1, f=1 -> c2."""
+    a, b = c1.lstrip("#"), c2.lstrip("#")
+    out = []
+    for i in (0, 2, 4):
+        x, y = int(a[i:i + 2], 16), int(b[i:i + 2], 16)
+        out.append(int(round(x + (y - x) * clamp(f, 0.0, 1.0))))
+    return "#{:02x}{:02x}{:02x}".format(*out)
+
+
+def luminance(color):
+    """How bright a #rrggbb colour looks, 0 (black) to 1 (white)."""
+    c = color.lstrip("#")
+    out = []
+    for i in (0, 2, 4):
+        v = int(c[i:i + 2], 16) / 255.0
+        out.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+
+
+def fit_accent(color):
+    """Nudge any colour into the range that reads well both as a button and as text on the dark background."""
+    for _ in range(14):
+        lum = luminance(color)
+        if lum < 0.12:
+            color = blend(color, "#ffffff", 0.12)
+        elif lum > 0.40:
+            color = blend(color, "#000000", 0.12)
+        else:
+            break
+    return color
+
+
+def contrast_text(color):
+    """Black or white text, whichever is easier to read on `color`."""
+    return "#0b0a0f" if luminance(color) > 0.27 else "#ffffff"
+
+
+def apply_accent(color):
+    """Switch the theme colour. New widgets use it; the app rebuilds its window to show it."""
+    c = fit_accent(color)
+    THEME["ACCENT"] = c
+    THEME["ACCENT_SOFT"] = _shade(c, 0.78)
+    return c
+
+
+def _tip_window(owner, content, x, y):
+    """A small hover box. content is 'title' or ('title', 'details'). Returns the window (or None)."""
+    title, detail = content if isinstance(content, tuple) else (content, "")
+    if not title:
+        return None
+    tip = tk.Toplevel(owner)
+    tip.overrideredirect(True)
+    try:
+        tip.attributes("-topmost", True)
+    except tk.TclError:
+        pass
+    frame = tk.Frame(tip, bg=THEME["BORDER"], padx=1, pady=1); frame.pack()
+    inner = tk.Frame(frame, bg=THEME["PANEL"], padx=10, pady=6); inner.pack()
+    tk.Label(inner, text=title, bg=THEME["PANEL"], fg=THEME["TEXT"], font=FONT_BOLD, wraplength=380,
+             justify="left").pack(anchor="w")
+    if detail:
+        tk.Label(inner, text=detail, bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT_SMALL, wraplength=380,
+                 justify="left").pack(anchor="w")
+    tip.geometry(f"+{int(x) + 14}+{int(y) + 18}")
+    return tip
+
+
+class Tooltip:
+    """Shows text when the mouse rests on a widget. `text` is a string, or a function that returns one
+    (or a ('title', 'details') pair), so it is always up to date."""
+
+    def __init__(self, widget, text, delay=400):
+        self.widget, self.text, self.delay = widget, text, delay
+        self.tip, self._job = None, None
+        widget.bind("<Enter>", self._arm, add="+")
+        widget.bind("<Leave>", self._leave, add="+")
+        widget.bind("<ButtonPress>", self._leave, add="+")
+
+    def _arm(self, _e=None):
+        self._leave()
+        self._job = self.widget.after(self.delay, self.show)
+
+    def show(self):
+        self._job = None
+        content = self.text() if callable(self.text) else self.text
+        x, y = self.widget.winfo_pointerxy()
+        self.close()
+        self.tip = _tip_window(self.widget, content, x, y)
+
+    def close(self):
+        if self.tip is not None:
+            try:
+                self.tip.destroy()
+            except tk.TclError:
+                pass
+            self.tip = None
+
+    def _leave(self, _e=None):
+        if self._job is not None:
+            try:
+                self.widget.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+        self.close()
+
+
+class TreeTooltip:
+    """Hover text for the rows of a list. lookup(row id) gives the text for that row."""
+
+    def __init__(self, tree, lookup, delay=400):
+        self.tree, self.lookup, self.delay = tree, lookup, delay
+        self.tip, self._job, self._row = None, None, ""
+        tree.bind("<Motion>", self._motion, add="+")
+        tree.bind("<Leave>", lambda e: self._clear(), add="+")
+        tree.bind("<ButtonPress>", lambda e: self._clear(), add="+")
+        tree.bind("<MouseWheel>", lambda e: self._clear(), add="+")
+
+    def _motion(self, e):
+        row = self.tree.identify_row(e.y)
+        if row == self._row:
+            return
+        self._clear()
+        self._row = row
+        if row:
+            self._job = self.tree.after(self.delay, lambda r=row, x=e.x_root, y=e.y_root: self.show(r, x, y))
+
+    def show(self, row, x, y):
+        self._job = None
+        self.close()
+        self.tip = _tip_window(self.tree, self.lookup(row), x, y)
+
+    def close(self):
+        if self.tip is not None:
+            try:
+                self.tip.destroy()
+            except tk.TclError:
+                pass
+            self.tip = None
+
+    def _clear(self):
+        if self._job is not None:
+            try:
+                self.tree.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+        self._row = ""
+        self.close()
+
+
+NOTE_COLORS = {"natural": THEME["VIS_NATURAL"], "sharp": THEME["VIS_SHARP"], "flat": "#a98bff"}
+
+
+class Segmented(tk.Frame):
+    """A row of toggle buttons where one is selected (used for player count and filters)."""
+
+    def __init__(self, parent, options, variable, command=None, accent=None, font=FONT_SMALL, padx=10):
+        super().__init__(parent, bg=parent.cget("bg"))
+        self.buttons, self.variable = {}, variable
+        self.accent = accent or THEME["ACCENT"]
+        for label, value in options:
+            b = tk.Radiobutton(self, text=label, value=value, variable=variable, indicatoron=False, command=command,
+                               bg=THEME["PANEL"], fg=THEME["TEXT"], selectcolor=self.accent,
+                               activebackground=THEME["BORDER"], activeforeground=THEME["TEXT"],
+                               disabledforeground="#4d4559", relief="flat", bd=0, padx=padx, pady=3, font=font,
+                               cursor="hand2", highlightthickness=0)
+            b.pack(side="left", padx=(0, 1))
+            self.buttons[value] = b
+        variable.trace_add("write", lambda *a: self._refresh())
+        self._refresh()
+
+    def _refresh(self):
+        try:
+            now = self.variable.get()
+            for value, b in self.buttons.items():
+                b.config(fg=contrast_text(self.accent) if value == now else THEME["TEXT"],
+                         activeforeground=contrast_text(self.accent) if value == now else THEME["TEXT"])
+        except tk.TclError:
+            pass
+
+    def set_enabled(self, value, enabled):
+        self.buttons[value].config(state="normal" if enabled else "disabled")
+
+
+class ToggleSwitch(tk.Frame):
+    """An on/off slider. Click it to flip it. It follows its BooleanVar, so other controls can flip it too."""
+    W, H = 44, 22
+
+    def __init__(self, parent, variable, command=None, label=None):
+        super().__init__(parent, bg=parent.cget("bg"))
+        self.var, self.command = variable, command
+        if label:
+            tk.Label(self, text=label, bg=parent.cget("bg"), fg=THEME["MUTED"], font=FONT_SMALL).pack(side="left", padx=(0, 6))
+        self.canvas = tk.Canvas(self, width=self.W, height=self.H, bg=parent.cget("bg"), highlightthickness=0, cursor="hand2")
+        self.canvas.pack(side="left")
+        self.state_label = tk.Label(self, text="", bg=parent.cget("bg"), font=("Segoe UI", 9, "bold"), width=3, anchor="w")
+        self.state_label.pack(side="left", padx=(6, 0))
+        for w in (self.canvas, self.state_label):
+            w.bind("<Button-1>", self._click)
+        variable.trace_add("write", lambda *a: self._draw())
+        self._draw()
+
+    def _draw(self):
+        try:
+            on = bool(self.var.get())
+            c, w, h = self.canvas, self.W, self.H
+            c.delete("all")
+            color = THEME["SUCCESS"] if on else THEME["BORDER"]
+            c.create_oval(1, 1, h - 1, h - 1, fill=color, outline=color)
+            c.create_oval(w - h + 1, 1, w - 1, h - 1, fill=color, outline=color)
+            c.create_rectangle(h / 2, 1, w - h / 2, h - 1, fill=color, outline=color)
+            x = w - h + 3 if on else 3
+            c.create_oval(x, 3, x + h - 6, h - 3, fill="#ffffff" if on else THEME["MUTED"], outline="")
+            self.state_label.config(text="On" if on else "Off", fg=THEME["SUCCESS"] if on else THEME["MUTED"])
+        except tk.TclError:
+            pass
+
+    def _click(self, _e=None):
+        self.var.set(not self.var.get())
+        if self.command:
+            self.command()
+
+
+class PianoView(tk.Canvas):
+    """One piano for every player. White keys are the 14 natural notes, black keys the sharps and flats
+    (every key has its name on it). Notes fall onto the key they are played on, in the colour of the player
+    that plays them (red, blue, green), and the key lights up in that colour at the moment of the click.
+    It grows with the window. Scroll (or drag) over it to look through the song."""
+    COLS = len(NATURALS)
+    LOOKAHEAD = 1.5               # seconds of song you can see falling
+    WHITE, WHITE_SHADE, BLACK = "#e4deee", "#c3b9d2", "#16131c"
+    LANES = ("#0b0910", "#0f0c15")
+
+    def __init__(self, parent, height=150):
+        super().__init__(parent, width=420, height=height, bg=THEME["VIS_BG"], highlightthickness=1,
+                         highlightbackground=THEME["BORDER"], cursor="sb_v_double_arrow")
+        self.players = 1
+        self.data = [([], []) for _ in range(3)]          # per player: sorted times, key slots
+        self.colw, self.fall_h, self.key_h, self.black_h, self.note_h, self.pps = 30.0, 80, 46, 28, 8, 55.0
+        self._size, self._pos = (0, 0), 0.0
+        self.white_ids, self.white_shade, self.black_ids = [], [], {}
+        self.on_scrub = None                              # function(seconds): move through the song
+        self._drag_y = None
+        self.bind("<Configure>", self._on_configure)
+        self.bind("<MouseWheel>", self._wheel)
+        self.bind("<Button-4>", self._wheel)
+        self.bind("<Button-5>", self._wheel)
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+
+    # ---- scrolling through the song ----
+    def _wheel(self, e):
+        if self.on_scrub:
+            up = getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0
+            big = bool(getattr(e, "state", 0) & 0x1)                  # Shift = bigger steps
+            self.on_scrub((1.0 if big else 0.25) * (1 if up else -1))
+
+    def _press(self, e):
+        self._drag_y = e.y
+
+    def _drag(self, e):
+        if self.on_scrub and self._drag_y is not None:
+            self.on_scrub((e.y - self._drag_y) / self.pps)           # pull the notes down = later in the song
+            self._drag_y = e.y
+
+    # ---- data ----
+    def set_players(self, n):
+        self.players = max(1, min(3, n))
+        self._build()
+
+    def set_tracks(self, tracks):
+        self.data = []
+        for p in range(3):
+            times, slots = [], []
+            tr = tracks[p] if p < len(tracks) else None
+            if tr is not None and tr.song:
+                for t, kind, val in tr.song.events:
+                    slot = piano_slot(val) if kind == "note" else None
+                    if slot is not None:
+                        times.append(t)
+                        slots.append(slot)
+            self.data.append((times, slots))
+        self.render(self._pos)
+
+    # ---- drawing ----
+    def _on_configure(self, e):
+        if (e.width, e.height) != self._size:
+            self._build()
+
+    def _round(self, x1, y1, x2, y2, r, **kw):
+        r = max(0.5, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
+               x1, y1 + r, x1, y1]
+        return self.create_polygon(pts, smooth=True, **kw)
+
+    def _build(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 60 or h < 60:
+            return
+        self._size = (w, h)
+        self.key_h = int(clamp(h * 0.32, 44, 90))
+        self.black_h = int(self.key_h * 0.62)
+        self.fall_h = h - self.key_h
+        self.pps = self.fall_h / self.LOOKAHEAD
+        self.note_h = int(clamp(self.fall_h / 9, 8, 14))
+        self.colw = cw = w / self.COLS
+        self.delete("all")
+        self.white_ids, self.white_shade, self.black_ids = [], [], {}
+        label_font = ("Segoe UI", 8 if self.key_h >= 60 else 7, "bold")
+        top = self.fall_h + 3
+        for i in range(self.COLS):
+            x1, x2 = i * cw, (i + 1) * cw
+            self.create_rectangle(x1, 0, x2, self.fall_h, fill=self.LANES[i % 2], outline="")
+            self.white_ids.append(self.create_rectangle(x1 + 1, top, x2 - 1, h - 1, fill=self.WHITE, outline=""))
+            self.white_shade.append(self.create_rectangle(x1 + 1, h - 1 - self.key_h * 0.34, x2 - 1, h - 1, fill=self.WHITE_SHADE, outline=""))
+            self.create_text((x1 + x2) / 2, h - 9, text=NATURALS[i].upper(), fill="#6f6683", font=label_font)
+        for pos in BLACK_KEYS:
+            cx, bw = (pos + 0.5) * cw, cw * 0.62
+            self.black_ids[pos] = self._round(cx - bw / 2, top - 2, cx + bw / 2, top + self.black_h, 3, fill=self.BLACK, outline="#000000")
+            self.create_rectangle(cx - bw / 2 + 3, top + 1, cx + bw / 2 - 3, top + 4, fill="#2d2938", outline="")
+            name = NATURALS[int(pos - 0.5)]
+            self.create_text(cx, top + self.black_h - 8, text=f"{name[0].upper()}#{name[1:]}", fill="#e9e2f3",
+                             font=("Segoe UI", 6 if cw < 44 else 7, "bold"))
+        self.create_line(0, self.fall_h + 1, w, self.fall_h + 1, fill=THEME["ACCENT"], width=2)
+        if self.players > 1:                                           # which colour is which player
+            x = w - 8
+            for p in range(self.players - 1, -1, -1):
+                self.create_text(x, 9, text=f"P{p + 1}", fill=PLAYER_COLORS[p], anchor="e", font=("Segoe UI", 8, "bold"))
+                x -= 20
+        self.render(self._pos)
+
+    def _lane(self, slot):
+        kind, at = slot
+        cw = self.colw
+        if kind == "white":
+            return at * cw + 2, (at + 1) * cw - 2
+        c, bw = (at + 0.5) * cw, cw * 0.62
+        return c - bw / 2, c + bw / 2
+
+    def _note(self, x1, x2, y, color, dt, lane_bg):
+        """One falling note: rounded, with a glossy highlight, fading in at the top, brighter near the keys."""
+        top = y - self.note_h
+        fade = clamp(top / 18.0 + 0.4, 0.4, 1.0)
+        base = blend(lane_bg, color, fade)
+        body = blend(base, "#ffffff", 0.28 if dt < 0.15 else 0.0)
+        self._round(x1, top, x2, y, 3, fill=body, outline=blend(base, "#ffffff", 0.55), tags="n")
+        self.create_rectangle(x1 + 2, top + 1.5, x2 - 2, top + 1.5 + max(2.0, self.note_h * 0.32),
+                              fill=blend(body, "#ffffff", 0.4), outline="", tags="n")
+
+    def render(self, pos):
+        self._pos = pos
+        if self._size[0] < 60:
+            return
+        fh = self.fall_h
+        self.delete("n")
+        lit, blocks = {}, []
+        for p in range(self.players):
+            times, slots = self.data[p] if p < len(self.data) else ([], [])
+            color = PLAYER_COLORS[p]
+            lo = bisect.bisect_left(times, pos - 0.22)
+            hi = bisect.bisect_right(times, pos + self.LOOKAHEAD + 0.05)
+            for i in range(lo, hi):
+                dt = times[i] - pos
+                if dt <= 0:                                   # just played: light the key
+                    f = 1.0 + dt / 0.22
+                    if f > 0 and (slots[i] not in lit or f > lit[slots[i]][0]):
+                        lit[slots[i]] = (f, color)
+                else:
+                    blocks.append((dt, slots[i], p, color))
+        for (kind, at), (f, color) in lit.items():            # soft glow above the line, and a few sparks
+            x1, x2 = self._lane((kind, at))
+            bg = self.LANES[int(at) % 2]
+            for k in (3, 2, 1):
+                self.create_rectangle(x1, fh - 6 * k * f - 1, x2, fh, outline="",
+                                      fill=blend(bg, color, 0.18 * f * (4 - k)), tags="n")
+            if f > 0.15:
+                for j, off in enumerate((-0.28, 0.0, 0.28)):
+                    sx = (x1 + x2) / 2 + off * (x2 - x1)
+                    sy = fh - (1 - f) * (26 + 8 * j) - 3
+                    r = 1.2 + 1.4 * f
+                    self.create_oval(sx - r, sy - r, sx + r, sy + r, fill=blend(bg, blend(color, "#ffffff", 0.5), f), outline="", tags="n")
+        # every note is full size and centred on its key. Only when two players hit the very same key at
+        # the very same moment do they share it (side by side), so both colours can still be seen.
+        same = {}
+        for b in blocks:
+            same.setdefault((b[1], round(b[0], 2)), []).append(b)
+        for (slot, _), members in same.items():
+            x1, x2 = self._lane(slot)
+            members.sort(key=lambda b: b[2])
+            sub = (x2 - x1) / len(members)
+            for k, (dt, _s, p, color) in enumerate(members):
+                self._note(x1 + k * sub + 0.5, x1 + (k + 1) * sub - 0.5, fh - dt * self.pps, color, dt, self.LANES[int(slot[1]) % 2])
+        for i, rid in enumerate(self.white_ids):
+            hit = lit.get(("white", i))
+            self.itemconfig(rid, fill=blend(self.WHITE, hit[1], 0.5 + 0.5 * hit[0]) if hit else self.WHITE)
+            self.itemconfig(self.white_shade[i], fill=blend(self.WHITE_SHADE, hit[1], 0.55 + 0.45 * hit[0]) if hit else self.WHITE_SHADE)
+        for pos_, rid in self.black_ids.items():
+            hit = lit.get(("black", pos_))
+            self.itemconfig(rid, fill=blend(self.BLACK, hit[1], 0.4 + 0.6 * hit[0]) if hit else self.BLACK)
+
+
+class Knob(tk.Canvas):
+    """Speed knob. Drag it up or to the right (or use the mouse wheel) to turn it up. Every click of the
+    knob is exactly one step of 0.05x. Double-click puts it back to 1.00x."""
+    SIZE = 74
+
+    def __init__(self, parent, command=None, accent=None):
+        super().__init__(parent, width=self.SIZE, height=self.SIZE, bg=parent.cget("bg"), highlightthickness=0,
+                         cursor="hand2")
+        self.command, self.accent = command, accent or THEME["ACCENT"]
+        self.value = DEFAULT_TEMPO
+        self._drag = None
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._motion)
+        self.bind("<MouseWheel>", self._wheel)
+        self.bind("<Button-4>", self._wheel)
+        self.bind("<Button-5>", self._wheel)
+        self.bind("<Double-Button-1>", lambda e: self.turn_to(1.0))
+        self._draw()
+
+    def set(self, value):
+        self.value = snap_tempo(value)
+        self._draw()
+
+    def turn_to(self, value):
+        old = self.value
+        self.set(value)
+        if self.command and self.value != old:
+            self.command(self.value)
+
+    def step(self, n):
+        self.turn_to(self.value + n * TEMPO_STEP)
+
+    def _draw(self):
+        c, S, pad = self, self.SIZE, 7
+        c.delete("all")
+        frac = (self.value - MIN_TEMPO) / (MAX_TEMPO - MIN_TEMPO)
+        c.create_arc(pad, pad, S - pad, S - pad, start=-45, extent=270, style="arc", outline=THEME["BORDER"], width=5)
+        if frac > 0.002:
+            c.create_arc(pad, pad, S - pad, S - pad, start=225, extent=-270 * frac, style="arc", outline=self.accent, width=5)
+        c.create_oval(pad + 9, pad + 9, S - pad - 9, S - pad - 9, fill=THEME["PANEL"], outline=THEME["BORDER"])
+        ang = math.radians(225 - 270 * frac)
+        r = (S - 2 * pad) / 2
+        dx, dy = S / 2 + r * math.cos(ang), S / 2 - r * math.sin(ang)
+        c.create_oval(dx - 4, dy - 4, dx + 4, dy + 4, fill="#ffffff", outline=self.accent)
+        c.create_text(S / 2, S / 2 - 3, text=f"{self.value:.2f}", fill=THEME["TEXT"], font=("Consolas", 10, "bold"))
+        c.create_text(S / 2, S / 2 + 10, text="speed", fill=THEME["MUTED"], font=("Segoe UI", 7))
+
+    def _press(self, e):
+        self._drag = (e.x, e.y, self.value)
+
+    def _motion(self, e):
+        if not self._drag:
+            return
+        x0, y0, v0 = self._drag
+        steps = round(((y0 - e.y) + (e.x - x0)) / 5.0)            # 5 pixels per 0.05x
+        self.turn_to(v0 + steps * TEMPO_STEP)
+
+    def _wheel(self, e):
+        up = getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0
+        self.step(1 if up else -1)
+
+
+LANE_NAMES = {"natural": "Natural", "sharp": "Sharp", "flat": "Flat"}
+
+
+class GridOverlay:
+    """A see-through 3 x 14 grid you drag over the note tiles in the game.
+    The 14 notes run across (default) or down; the three lanes are natural / sharp / flat in any order.
+    Drag to move. Drag the square outside the bottom-right corner, or use the mouse wheel, to resize."""
+    NOTES, LANES, HANDLE = len(NATURALS), 3, 18
+
+    def __init__(self, root, x, y, tile, vertical=False, reverse=False, lanes=("natural", "sharp", "flat"),
+                 on_change=None):
+        self.x, self.y, self.tile = int(x), int(y), float(tile)
+        self.vertical, self.reverse, self.lanes, self.on_change = vertical, reverse, tuple(lanes), on_change
+        self._press = None
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        try:
+            self.win.attributes("-alpha", 0.62)
+        except tk.TclError:
+            pass
+        self.canvas = tk.Canvas(self.win, bg="#12061f", highlightthickness=0, cursor="fleur")
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<ButtonPress-1>", self._on_press)
+        self.canvas.bind("<B1-Motion>", self._on_motion)
+        self.canvas.bind("<MouseWheel>", self._on_wheel)
+        self.canvas.bind("<Button-4>", self._on_wheel)
+        self.canvas.bind("<Button-5>", self._on_wheel)
+        self.apply(notify=False)
+
+    # ---- geometry ----
+    def dims(self):
+        """(columns, rows) of the grid."""
+        return (self.LANES, self.NOTES) if self.vertical else (self.NOTES, self.LANES)
+
+    def size(self):
+        cols, rows = self.dims()
+        return max(30, int(round(cols * self.tile))), max(30, int(round(rows * self.tile)))
+
+    def center(self):
+        w, h = self.size()
+        return self.x + w / 2, self.y + h / 2
+
+    def layout(self):
+        """[(note, kind, col, row)], row 0 at the top. Lowest note: left (across) or bottom (down)."""
+        out, last = [], self.NOTES - 1
+        mark = {"flat": "b", "natural": "", "sharp": "#"}
+        for i, base in enumerate(NATURALS):
+            if self.vertical:
+                a = i if self.reverse else last - i
+            else:
+                a = last - i if self.reverse else i
+            for lane, kind in enumerate(self.lanes):
+                col, row = (lane, a) if self.vertical else (a, lane)
+                out.append((base + mark[kind], kind, col, row))
+        return out
+
+    def positions(self):
+        """{note: (x, y)} - the centre of every tile on screen."""
+        return {n: (int(round(self.x + (c + 0.5) * self.tile)), int(round(self.y + (r + 0.5) * self.tile)))
+                for n, _, c, r in self.layout()}
+
+    # ---- drawing ----
+    def apply(self, notify=True):
+        w, h = self.size()
+        self.win.geometry(f"{w + self.HANDLE}x{h + self.HANDLE}+{self.x}+{self.y}")
+        self.redraw()
+        if notify and self.on_change:
+            self.on_change()
+
+    def redraw(self):
+        c, t = self.canvas, self.tile
+        c.delete("all")
+        size = max(6, int(t * 0.30))
+        for note, kind, col, row in self.layout():
+            color = NOTE_COLORS[kind]
+            x1, y1 = col * t, row * t
+            c.create_rectangle(x1, y1, x1 + t, y1 + t, outline=color, width=1)
+            c.create_text(x1 + t / 2, y1 + t / 2, text=note, fill=color, font=("Segoe UI", size, "bold"))
+        w, h = self.size()
+        c.create_rectangle(1, 1, w - 1, h - 1, outline=THEME["ACCENT"], width=2)
+        c.create_rectangle(w + 2, h + 2, w + self.HANDLE, h + self.HANDLE, fill=THEME["ACCENT"], outline="")
+        c.create_text(w + 2 + (self.HANDLE - 2) / 2, h + 2 + (self.HANDLE - 2) / 2, text="↘", fill="#000000",
+                      font=("Segoe UI", 8, "bold"))
+
+    # ---- mouse ----
+    def _on_press(self, e):
+        w, h = self.size()
+        self._press = ("resize" if (e.x >= w and e.y >= h) else "move", e.x_root, e.y_root, self.x, self.y)
+
+    def _on_motion(self, e):
+        if not self._press:
+            return
+        mode, px, py, ox, oy = self._press
+        if mode == "move":
+            self.x, self.y = ox + (e.x_root - px), oy + (e.y_root - py)
+        else:
+            cols, rows = self.dims()
+            half = self.HANDLE / 2
+            self.tile = clamp(((e.x_root - self.x - half) / cols + (e.y_root - self.y - half) / rows) / 2, 6, 120)
+        self.apply()
+
+    def _on_wheel(self, e):
+        up = getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0
+        self.tile = clamp(self.tile + (1 if up else -1), 6, 120)
+        self.apply()
+
+    # ---- control from the dialog ----
+    def set_tile(self, value):
+        self.tile = clamp(float(value), 6, 120)
+        self.apply()
+
+    def nudge(self, dx, dy):
+        self.x += dx
+        self.y += dy
+        self.apply()
+
+    def hide(self):
+        self.win.withdraw()
+
+    def show(self):
+        self.win.deiconify()
+        self.win.attributes("-topmost", True)
+        self.win.lift()
+
+    def destroy(self):
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+
+
+# ---------------------------
+# 11. NOTE MAP MAKER
+# ---------------------------
+
+CLICK_STEPS = [
+    ("c1",  "Lowest natural note"),
+    ("b2",  "Highest natural note"),
+    ("c1b", "Lowest flat note"),
+    ("b2b", "Highest flat note"),
+    ("c1#", "Lowest sharp note"),
+    ("b2#", "Highest sharp note"),
+]
+
+
+def interpolate_notes(points):
+    """From the first and last note of each column, work out all 42 positions
+    (the 14 notes in a column are evenly spaced)."""
+    notes = {}
+    last = len(NATURALS) - 1
+    for suffix, lo_key, hi_key in (("", "c1", "b2"), ("b", "c1b", "b2b"), ("#", "c1#", "b2#")):
+        (x0, y0), (x1, y1) = points[lo_key], points[hi_key]
+        for i, base in enumerate(NATURALS):
+            f = i / last
+            notes[base + suffix] = (int(round(x0 + (x1 - x0) * f)), int(round(y0 + (y1 - y0) * f)))
+    return notes
+
+
+def window_meta(w):
+    l, t, ww, hh = win_rect(w)
+    return {"title": getattr(w, "title", "Growtopia"), "left": l, "top": t, "width": ww, "height": hh}
+
+
+class Calibrator(tk.Toplevel):
+    """Makes a note map. Two ways:
+       - Grid: drag a 3 x 14 grid over the note tiles (recommended)
+       - Click: click 6 notes and the rest is worked out"""
+
+    def __init__(self, app, track_index, on_done):
+        super().__init__(app.root)
+        self.app, self.on_done, self.track_index = app, on_done, track_index
+        self.title("New note map")
+        self.configure(bg=THEME["CARD"])
+        self.resizable(False, False)
+        self.attributes("-topmost", True)
+        self.transient(app.root)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+
+        self.accent = THEME["ACCENT"]
+        self.method = tk.StringVar(value="grid")
+        self.page = "intro"
+        self.overlay = None
+        self.notes, self.win_meta, self.win_obj = {}, None, None
+        self.steps, self.step, self.points = [], 0, {}
+        self.q = queue.Queue()
+        self._listener = None
+        self._testing = False
+        self._label_job = None
+
+        tk.Label(self, text="New note map", bg=THEME["CARD"], fg=THEME["TEXT"],
+                 font=FONT_LARGE).pack(anchor="w", padx=16, pady=(14, 4))
+        self.body = tk.Frame(self, bg=THEME["CARD"]); self.body.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        self._build_intro()
+        self._build_grid()
+        self._build_click()
+        self._build_finish()
+        self._show("intro")
+
+        self.update_idletasks()
+        rx, ry = app.root.winfo_rootx(), app.root.winfo_rooty()
+        x = rx + app.root.winfo_width() + 8
+        if x + 440 > self.winfo_screenwidth():
+            x = max(0, rx - 448)
+        self.geometry(f"+{x}+{max(0, ry)}")
+        set_dark_titlebar(self)
+        self.after(30, self._poll)
+
+    # ---------- small helpers ----------
+    def _label(self, parent, text="", fg=None, font=FONT, **kw):
+        return tk.Label(parent, text=text, bg=THEME["CARD"], fg=fg or THEME["TEXT"], font=font,
+                        justify="left", anchor="w", wraplength=400, **kw)
+
+    def _row(self, parent, pady=(8, 0)):
+        r = tk.Frame(parent, bg=THEME["CARD"]); r.pack(fill="x", pady=pady)
+        return r
+
+    def _check(self, parent, text, var, cmd):
+        return tk.Checkbutton(parent, text=text, variable=var, command=cmd, bg=THEME["CARD"], fg=THEME["TEXT"],
+                              selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                              font=FONT, highlightthickness=0, cursor="hand2")
+
+    # ---------- pages ----------
+    def _build_intro(self):
+        f = self.f_intro = tk.Frame(self.body, bg=THEME["CARD"])
+        self._label(f, "Before you start", font=FONT_BOLD).pack(fill="x")
+        self._label(f, "Open Growtopia in windowed mode, equip your keytar, zoom out all the way and stand "
+                       "where you can see every note. The game window can be anywhere, but keep the same "
+                       "window size and zoom from now on.", fg=THEME["MUTED"]).pack(fill="x", pady=(2, 10))
+        n = self.app.n_tracks()
+        self.player_var = tk.IntVar(value=self.track_index + 1)
+        if n > 1:                                            # which game window the map is made on
+            r = self._row(f, (0, 8))
+            tk.Label(r, text="Game window of", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT).pack(side="left")
+            Segmented(r, tuple((f"Player {i + 1}", i + 1) for i in range(n)), self.player_var,
+                      lambda: setattr(self, "track_index", self.player_var.get() - 1), PLAYER_COLORS[self.track_index],
+                      padx=10).pack(side="left", padx=10)
+        for text, val in (("Place a grid over the notes (recommended)", "grid"),
+                          ("Click 6 notes in the game", "click")):
+            tk.Radiobutton(f, text=text, value=val, variable=self.method, bg=THEME["CARD"], fg=THEME["TEXT"],
+                           selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                           font=FONT, anchor="w", highlightthickness=0).pack(fill="x")
+        r = self._row(f, (14, 0))
+        make_button(r, "Continue", self._start, "primary", self.accent).pack(side="left")
+        make_button(r, "Cancel", self.close, "ghost").pack(side="left", padx=8)
+
+    LANE_ORDERS = [("natural", "sharp", "flat"), ("natural", "flat", "sharp"), ("flat", "natural", "sharp"),
+                   ("sharp", "natural", "flat"), ("flat", "sharp", "natural"), ("sharp", "flat", "natural")]
+
+    @staticmethod
+    def _lane_label(order):
+        return ", ".join(LANE_NAMES[k] for k in order)
+
+    def _build_grid(self):
+        f = self.f_grid = tk.Frame(self.body, bg=THEME["CARD"])
+        s = self.app.settings
+        self._label(f, "Drag the grid onto the note tiles in the game. Drag the square at its bottom-right corner "
+                       "(or use the slider or mouse wheel) until every cell sits on a tile, then play the test scale.",
+                    fg=THEME["MUTED"]).pack(fill="x")
+        r = self._row(f)
+        tk.Label(r, text="Tile size", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
+        self.tile_var = tk.DoubleVar(value=24)
+        ttk.Scale(r, from_=8, to=90, orient="horizontal", variable=self.tile_var,
+                  command=self._on_tile_scale).pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.lbl_tile = tk.Label(r, text="24 px", bg=THEME["CARD"], fg=self.accent, font=FONT_BOLD, width=6)
+        self.lbl_tile.pack(side="left")
+        r = self._row(f, (6, 0))
+        tk.Label(r, text="Notes run", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
+        self.dir_var = tk.StringVar(value="down" if s["grid_vertical"] else "across")
+        Segmented(r, (("Across", "across"), ("Down", "down")), self.dir_var, self._on_flags, self.accent).pack(side="left")
+        self.rev_var = tk.BooleanVar(value=bool(s["grid_reverse"]))
+        self._check(r, "Reverse", self.rev_var, self._on_flags).pack(side="left", padx=14)
+        r = self._row(f, (6, 0))
+        tk.Label(r, text="Lanes", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
+        saved = tuple(k for k in str(s["grid_lanes"]).split(",") if k in LANE_NAMES)
+        order = saved if sorted(saved) == sorted(LANE_NAMES) else self.LANE_ORDERS[0]
+        self.lane_var = tk.StringVar(value=self._lane_label(order))
+        box = ttk.Combobox(r, textvariable=self.lane_var, state="readonly", width=24,
+                           values=[self._lane_label(o) for o in self.LANE_ORDERS])
+        box.pack(side="left")
+        box.bind("<<ComboboxSelected>>", lambda e: self._on_flags())
+        r = self._row(f, (6, 0))
+        tk.Label(r, text="Nudge 1 px", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
+        for txt, dx, dy in (("←", -1, 0), ("↑", 0, -1), ("↓", 0, 1), ("→", 1, 0)):
+            make_button(r, txt, lambda a=dx, b=dy: self._nudge(a, b), "secondary", self.accent, font=FONT).pack(side="left", padx=(0, 3))
+        self.lbl_gridwin = self._label(f, "", fg=THEME["MUTED"], font=FONT_SMALL)
+        self.lbl_gridwin.pack(fill="x", pady=(6, 0))
+        self.bind("<Left>", lambda e: self._nudge(-1, 0))
+        self.bind("<Right>", lambda e: self._nudge(1, 0))
+        self.bind("<Up>", lambda e: self._nudge(0, -1))
+        self.bind("<Down>", lambda e: self._nudge(0, 1))
+
+    def _lanes(self):
+        for o in self.LANE_ORDERS:
+            if self._lane_label(o) == self.lane_var.get():
+                return o
+        return self.LANE_ORDERS[0]
+
+    def _build_click(self):
+        f = self.f_click = tk.Frame(self.body, bg=THEME["CARD"])
+        self.lbl_step = self._label(f, "", fg=THEME["MUTED"], font=FONT_SMALL)
+        self.lbl_step.pack(fill="x")
+        self.lbl_prompt = self._label(f, "", font=("Segoe UI", 15, "bold"), fg=self.accent)
+        self.lbl_prompt.pack(fill="x", pady=(2, 0))
+        self._label(f, "Click it in the game.", fg=THEME["MUTED"]).pack(fill="x", pady=(0, 8))
+        self.bar = ttk.Progressbar(f, style="Neon.Horizontal.TProgressbar", mode="determinate")
+        self.bar.pack(fill="x", pady=(0, 8))
+        self.lbl_window = self._label(f, "", fg=THEME["MUTED"], font=FONT_SMALL); self.lbl_window.pack(fill="x")
+        self.lbl_warn = self._label(f, "", fg=THEME["WARNING"], font=FONT_SMALL); self.lbl_warn.pack(fill="x")
+        r = self._row(f, (10, 0))
+        make_button(r, "Undo last click", self._undo, "secondary", self.accent).pack(side="left")
+        make_button(r, "Cancel", self.close, "ghost").pack(side="left", padx=8)
+        if pynput_mouse is None:
+            make_button(f, "Record cursor position (in 3 seconds)", self._countdown, "secondary", self.accent).pack(fill="x", pady=(10, 0))
+            self.btn_cursor = True
+            self._label(f, "Mouse capture is not installed, so hover over the note and wait.",
+                        fg=THEME["WARNING"], font=FONT_SMALL).pack(fill="x")
+
+    def _build_finish(self):
+        f = self.f_finish = tk.Frame(self.body, bg=THEME["CARD"])
+        self.lbl_finish = self._label(f, "", fg=THEME["SUCCESS"])
+        r = self._row(f, (0, 0))
+        make_button(r, "Play test scale", self._test_play, "secondary", self.accent).pack(side="left")
+        make_button(r, "Stop test", self._stop_test, "ghost").pack(side="left", padx=8)
+        r = self._row(f, (10, 0))
+        tk.Label(r, text="Save as", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT).pack(side="left")
+        self.name_var = tk.StringVar(value="notemap")
+        make_entry(r, self.name_var, 24).pack(side="left", padx=8)
+        r = self._row(f, (10, 0))
+        make_button(r, "Save and use", self._save, "success").pack(side="left")
+        make_button(r, "Back", lambda: self._show("intro"), "secondary", self.accent).pack(side="left", padx=8)
+        make_button(r, "Cancel", self.close, "ghost").pack(side="left")
+
+    def _show(self, page):
+        self.page = page
+        for fr in (self.f_intro, self.f_grid, self.f_click, self.f_finish):
+            fr.pack_forget()
+        if page == "intro":
+            self._reset_work()
+            self.f_intro.pack(fill="x")
+        elif page == "grid":
+            self.f_grid.pack(fill="x")
+            self.lbl_finish.config(text="")
+            self.lbl_finish.pack_forget()
+            self.f_finish.pack(fill="x", pady=(12, 0))
+        elif page == "click":
+            self.f_click.pack(fill="x")
+        elif page == "review":
+            self.lbl_finish.pack(fill="x", pady=(0, 8), before=self.f_finish.winfo_children()[1])
+            self.f_finish.pack(fill="x")
+        self.update_idletasks()
+        self.geometry(f"440x{self.winfo_reqheight()}")
+
+    def _reset_work(self):
+        self._stop_test()
+        if self.overlay is not None:
+            self.overlay.destroy()
+            self.overlay = None
+        self.points, self.notes, self.step = {}, {}, 0
+        self.win_obj = self.win_meta = None
+
+    def _start(self):
+        self._start_grid() if self.method.get() == "grid" else self._start_click()
+
+    # ---------- grid method ----------
+    def _start_grid(self):
+        wins = [w for w in list_game_windows() if not getattr(w, "isMinimized", False)]
+        w = wins[min(self.track_index, len(wins) - 1)] if wins else None
+        s = self.app.settings
+        vertical = self.dir_var.get() == "down"
+        if s["grid_tile"]:
+            tile = s["grid_tile"]
+        elif w is not None:
+            tile = clamp(w.height / 32 if vertical else w.width / 50, 12, 40)
+        else:
+            tile = 24
+        if w is not None:
+            l, t, ww, hh = win_rect(w)
+            cx, cy = l + ww / 2, t + hh / 2
+        else:
+            cx, cy = self.winfo_screenwidth() / 2, self.winfo_screenheight() / 2
+        self.tile_var.set(tile)
+        self.lbl_tile.config(text=f"{int(round(tile))} px")
+        cols, rows = (3, 14) if vertical else (14, 3)
+        self.overlay = GridOverlay(self.app.root, cx - cols * tile / 2, cy - rows * tile / 2, tile, vertical,
+                                   self.rev_var.get(), self._lanes(), on_change=self._grid_changed)
+        self.attributes("-topmost", True)
+        self.lift()
+        self._show("grid")
+        self._update_gridwin()
+
+    def _grid_changed(self):
+        if self.overlay is None:
+            return
+        self.tile_var.set(self.overlay.tile)
+        self.lbl_tile.config(text=f"{int(round(self.overlay.tile))} px")
+        if self._label_job is not None:
+            self.after_cancel(self._label_job)
+        self._label_job = self.after(300, self._update_gridwin)
+
+    def _update_gridwin(self):
+        self._label_job = None
+        if self.overlay is None:
+            return
+        w = window_at(*self.overlay.center())
+        if w is not None:
+            m = window_meta(w)
+            self.lbl_gridwin.config(text=f"Game window under the grid: {m['width']}x{m['height']}", fg=THEME["SUCCESS"])
+        else:
+            self.lbl_gridwin.config(text="No Growtopia window under the grid. The map will use fixed screen positions.",
+                                    fg=THEME["WARNING"])
+
+    def _on_tile_scale(self, value):
+        if self.overlay is not None and abs(float(value) - self.overlay.tile) > 0.01:
+            self.overlay.set_tile(value)
+
+    def _nudge(self, dx, dy):
+        if self.page == "grid" and self.overlay is not None:
+            self.overlay.nudge(dx, dy)
+
+    def _on_flags(self):
+        ov = self.overlay
+        if ov is None:
+            return
+        cx, cy = ov.center()                                   # keep the grid where it is while it turns
+        ov.vertical, ov.reverse, ov.lanes = self.dir_var.get() == "down", self.rev_var.get(), self._lanes()
+        w, h = ov.size()
+        ov.x, ov.y = int(cx - w / 2), int(cy - h / 2)
+        ov.apply()
+
+    # ---------- click method ----------
+    def _start_click(self):
+        self.steps = list(CLICK_STEPS)
+        self.step, self.points, self.win_obj, self.win_meta = 0, {}, None, None
+        self._start_listener()
+        self._show("click")
+        self._show_step()
+
+    def _show_step(self):
+        key, title = self.steps[self.step]
+        self.lbl_step.config(text=f"Step {self.step + 1} of {len(self.steps)}")
+        self.lbl_prompt.config(text=f"{title}  ({key})")
+        self.bar.config(maximum=len(self.steps), value=self.step)
+        self.lbl_warn.config(text="")
+        if self.win_meta:
+            m = self.win_meta
+            self.lbl_window.config(text=f"Game window detected: {m['width']}x{m['height']} at {m['left']}, {m['top']}",
+                                   fg=THEME["SUCCESS"])
+        elif self.step == 0:
+            self.lbl_window.config(text="The game window is detected from your first click.", fg=THEME["MUTED"])
+
+    def _start_listener(self):
+        if pynput_mouse is None or self._listener is not None:
+            return
+
+        def on_click(x, y, button, pressed):
+            if pressed and button == pynput_mouse.Button.left:
+                self.q.put(("click", int(x), int(y)))
+        try:
+            self._listener = pynput_mouse.Listener(on_click=on_click)
+            self._listener.daemon = True
+            self._listener.start()
+        except Exception:
+            self._listener = None
+
+    def _countdown(self, n=3):
+        if self.page != "click" and n == 3:
+            return
+        if n > 0:
+            self.lbl_warn.config(text=f"Recording in {n}...  keep the cursor on the note.")
+            self.after(1000, lambda: self._countdown(n - 1))
+        else:
+            self.lbl_warn.config(text="")
+            x, y = self.winfo_pointerxy()
+            self.q.put(("click", int(x), int(y)))
+
+    def _inside_self(self, x, y):
+        x0, y0 = self.winfo_rootx(), self.winfo_rooty() - 40
+        return x0 <= x < x0 + self.winfo_width() and y0 <= y < y0 + self.winfo_height() + 40
+
+    def _in_window(self, x, y):
+        m = self.win_meta
+        return m["left"] <= x < m["left"] + m["width"] and m["top"] <= y < m["top"] + m["height"]
+
+    def _on_click(self, x, y):
+        if self.page != "click" or self._inside_self(x, y):
+            return
+        self.points[self.steps[self.step][0]] = (x, y)
+        outside = False
+        if self.step == 0:
+            w = window_at(x, y)
+            self.win_obj = w
+            self.win_meta = window_meta(w) if w is not None else None
+            if w is None:
+                self.lbl_window.config(text="No Growtopia window found under that click. The map will use fixed "
+                                            "screen positions (keep the window where it is).", fg=THEME["WARNING"])
+        elif self.win_meta and not self._in_window(x, y):
+            outside = True
+        self.step += 1
+        if self.step >= len(self.steps):
+            self.notes = interpolate_notes(self.points)
+            self.lbl_finish.config(text="Done. Press Play test scale to hear and see every note, then save.",
+                                   fg=THEME["SUCCESS"])
+            self._show("review")
+        else:
+            self._show_step()
+            if outside:
+                self.lbl_warn.config(text="The last click was outside the game window. Press Undo if that was a mistake.")
+
+    def _undo(self):
+        if self.page != "click" or self.step == 0:
+            return
+        self.step -= 1
+        self.points.pop(self.steps[self.step][0], None)
+        if self.step == 0:
+            self.win_obj = self.win_meta = None
+        self._show_step()
+
+    # ---------- shared ----------
+    def _poll(self):
+        try:
+            while True:
+                item = self.q.get_nowait()
+                if item[0] == "click":
+                    self._on_click(item[1], item[2])
+                elif item[0] == "msg":
+                    self.lbl_finish.config(text=item[1], fg=THEME["WARNING"])
+                    if not self.lbl_finish.winfo_ismapped():
+                        self.lbl_finish.pack(fill="x", pady=(0, 8), before=self.f_finish.winfo_children()[1])
+                elif item[0] == "test_done" and self.overlay is not None and self.page == "grid":
+                    self.overlay.show()
+        except queue.Empty:
+            pass
+        except tk.TclError:
+            return
+        try:
+            self.after(30, self._poll)
+        except tk.TclError:
+            pass
+
+    def _current(self):
+        """(notes {name: (x, y)} in screen coordinates, game window object or None)"""
+        if self.page == "grid" and self.overlay is not None:
+            return self.overlay.positions(), window_at(*self.overlay.center())
+        return dict(self.notes), self.win_obj
+
+    def _test_play(self):
+        if self._testing:
+            return
+        notes, win = self._current()
+        if not notes:
+            return
+        self._testing = True
+        if self.overlay is not None and self.page == "grid":
+            self.overlay.hide()                       # so the clicks reach the game
+
+        def run():
+            try:
+                if win is not None:
+                    focus_window(win)
+                    time.sleep(0.4)
+                for name in ALL_NOTES:
+                    if not self._testing:
+                        break
+                    if name in notes:
+                        do_click(*notes[name])
+                        time.sleep(0.16)
+            except Exception as e:
+                self.q.put(("msg", "Emergency stop." if is_failsafe(e) else f"Test failed: {e}"))
+            finally:
+                self._testing = False
+                self.q.put(("test_done",))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _stop_test(self):
+        self._testing = False
+
+    def _save(self):
+        notes, win = self._current()
+        if len(notes) < len(ALL_NOTES):
+            messagebox.showwarning("Not finished", "Some notes are missing. Start over and try again.", parent=self)
+            return
+        meta = window_meta(win) if win is not None else None
+        if self.page == "grid" and meta is None and gw is not None and list_game_windows():
+            if not messagebox.askyesno("Grid is not over the game",
+                                       "The grid isn't on top of a Growtopia window, so this map would use fixed "
+                                       "screen positions. Save it anyway?", parent=self):
+                return
+        path = self.app.maps_dir() / f"{safe_filename(self.name_var.get(), 'notemap')}.json"
+        if path.exists() and not messagebox.askyesno("Replace?", f"{path.name} already exists. Replace it?", parent=self):
+            return
+        if meta:
+            nm = NoteMap({k: (x - meta["left"], y - meta["top"]) for k, (x, y) in notes.items()}, True, meta)
+        else:
+            nm = NoteMap(notes, False, None)
+        try:
+            path.write_text(json.dumps(nm.to_json(), indent=2), encoding="utf-8")
+        except Exception as e:
+            messagebox.showerror("Could not save", str(e), parent=self)
+            return
+        if self.page == "grid" and self.overlay is not None:
+            s = self.app.settings
+            s["grid_tile"], s["grid_vertical"] = float(self.overlay.tile), self.overlay.vertical
+            s["grid_reverse"], s["grid_lanes"] = self.overlay.reverse, ",".join(self.overlay.lanes)
+            s.save()
+        self.on_done(self.track_index, nm, path)
+        self.close()
+
+    def close(self):
+        self._testing = False
+        if self.overlay is not None:
+            self.overlay.destroy()
+            self.overlay = None
+        if self._listener is not None:
+            try:
+                self._listener.stop()
+            except Exception:
+                pass
+            self._listener = None
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass
+
+
+# ---------------------------
+# 12. SONG LIST, MAP LIST AND PLAYER BOXES
+# ---------------------------
+
+def shorten(text, n=40):
+    text = str(text)
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+SORTS = (("Name", "name"), ("Newest", "newest"), ("Oldest", "oldest"), ("Longest", "longest"), ("Shortest", "shortest"))
+SORT_KEYS = {
+    "name": lambda s: (s.name.lower(), s.count, s.style),
+    "newest": lambda s: (-s.mtime, s.name.lower()),
+    "oldest": lambda s: (s.mtime, s.name.lower()),
+    "longest": lambda s: (-s.duration, s.name.lower()),
+    "shortest": lambda s: (s.duration, s.name.lower()),
+}
+
+STYLE_TAG = re.compile(r"\s*-\s*(balanced|stacked|one by one)\b", re.IGNORECASE)
+STYLE_KEYS = {"balanced": "balanced", "stacked": "stacked", "one by one": "sequential"}
+STYLE_NAMES = {"balanced": "Balanced", "stacked": "Stacked", "sequential": "One by one", "": ""}
+
+
+def style_of(base):
+    """The style written in a song's file name ('Name - balanced'), or '' for older songs."""
+    m = STYLE_TAG.search(base)
+    return STYLE_KEYS[m.group(1).lower()] if m else ""
+
+
+class SongEntry:
+    """One line in the song list: a single song, or all the parts of a 2 or 3 player song."""
+    kind = "song"
+
+    def __init__(self, base, parts):
+        self.base = base                                # file name without _playerN
+        self.name = STYLE_TAG.sub("", base).strip() or base
+        self.style = style_of(base)
+        self.parts = dict(parts)                        # {player number (1-3): LibraryEntry}
+        self.count = max(self.parts)
+        self.path = self.parts[min(self.parts)].path
+        self.duration = max(e.info[1] for e in self.parts.values())
+        self.notes = sum(e.info[0] for e in self.parts.values())
+        self.mtime = max(e.mtime for e in self.parts.values())
+
+    def details(self):
+        who = "1 player" if self.count == 1 else f"{self.count} players"
+        bits = [who, STYLE_NAMES[self.style] or "no style", fmt_time(self.duration), f"{self.notes} notes"]
+        return ", ".join(bits)
+
+    def files(self):
+        return {n: e.path for n, e in self.parts.items()}
+
+
+def group_songs(entries):
+    """Fold name_player1 / name_player2 / name_player3 files into one entry each."""
+    groups, singles = {}, []
+    for e in entries:
+        m = PLAYER_SUFFIX.match(e.path.stem)
+        if m:
+            key = (str(e.path.parent).lower(), m.group("base").lower())
+            g = groups.setdefault(key, {"base": m.group("base"), "parts": {}})
+            g["parts"][int(m.group("n"))] = e
+        else:
+            singles.append(SongEntry(e.path.stem, {1: e}))
+    out = singles + [SongEntry(g["base"], g["parts"]) for g in groups.values()]
+    out.sort(key=lambda s: (s.name.lower(), s.count, s.style))
+    return out
+
+
+def retag_song(entry, style):
+    """Rename a song's files so their name carries `style` ('' removes it). Returns the new paths,
+    or raises FileExistsError / OSError."""
+    base = STYLE_TAG.sub("", entry.base).strip()
+    new_base = base + (f" - {STYLE_LABELS[style]}" if style else "")
+    moves = []
+    for n, path in sorted(entry.files().items()):
+        multi = PLAYER_SUFFIX.match(path.stem) is not None
+        target = path.with_name(f"{new_base}_player{n}.json" if multi else f"{new_base}.json")
+        if target != path and target.exists():
+            raise FileExistsError(target.name)
+        moves.append((path, target))
+    for src, dst in moves:
+        if src != dst:
+            src.rename(dst)
+    return [dst for _, dst in moves]
+
+
+class LibraryPanel(tk.Frame):
+    """Songs (filter by players and style) and note maps. Double-click loads, right-click chooses the player."""
+    PLACEHOLDER = "Search songs"
+
+    def __init__(self, parent, app):
+        super().__init__(parent, bg=THEME["CARD"], highlightthickness=1, highlightbackground=THEME["BORDER"])
+        self.app = app
+        self.songs, self.maps = [], []
+        self.items, self.map_items = {}, {}
+        self._sig, self._placeholder = None, True
+        self.search = tk.StringVar()
+        self.filter_var = tk.IntVar(value=int(app.settings["filter"]))
+        self.style_var = tk.StringVar(value=app.settings["style_filter"])
+
+        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
+        tk.Label(head, text="Songs", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
+        Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3)), self.filter_var, self._on_filter, padx=8).pack(side="right")
+        row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(0, 6))
+        Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
+                  self.style_var, self._on_filter, padx=6).pack(side="left")
+        srow = tk.Frame(self, bg=THEME["CARD"]); srow.pack(fill="x", padx=12, pady=(0, 8))
+        self.sort_var = tk.StringVar(value=app.settings["sort"] if app.settings["sort"] in SORT_KEYS else "name")
+        self.sort_label = tk.StringVar(value=next(l for l, k in SORTS if k == self.sort_var.get()))
+        box = ttk.Combobox(srow, textvariable=self.sort_label, state="readonly", width=8, values=[l for l, _ in SORTS], font=FONT)
+        box.pack(side="right", padx=(6, 0))
+        box.bind("<<ComboboxSelected>>", self._on_sort)
+        self.entry = make_entry(srow, self.search, 10)
+        self.entry.pack(side="left", fill="x", expand=True, ipady=3)
+        self.entry.bind("<FocusIn>", self._focus_in)
+        self.entry.bind("<FocusOut>", self._focus_out)
+        self.entry.bind("<Down>", lambda e: self._focus_list())
+        self.entry.bind("<Escape>", lambda e: (self.search.set("") if not self._placeholder else None, self._focus_list()))
+        self._focus_out(None)
+
+        self.tree = self._tree(("name", "players", "style", "len"),
+                               (("Name", 108, True), ("Players", 54, False), ("Style", 92, False), ("Length", 50, False)), 6)
+        self.search.trace_add("write", lambda *a: self._fill())
+        self.tree.bind("<Double-1>", lambda e: self._on_double(self.tree, e, self.items, self.app.open_entry))
+        self.tree.bind("<Return>", lambda e: self._activate(self.tree, None, self.items, self.app.open_entry))
+        self.tree.bind("<Button-3>", self._popup_song)
+        self.song_tip = TreeTooltip(self.tree, lambda iid: (self.items[iid].name, self.items[iid].details()) if iid in self.items else "")
+        self.lbl_empty = tk.Label(self, text="", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL, anchor="w",
+                                  justify="left", wraplength=270)
+        self.lbl_empty.pack(fill="x", padx=12, pady=(4, 0))
+
+        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(10, 6))
+        tk.Label(head, text="Note maps", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
+        make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL).pack(side="right")
+        self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 2)
+        self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
+        self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
+        self.map_tree.bind("<Button-3>", self._popup_map)
+        self.map_tip = TreeTooltip(self.map_tree, lambda iid: (self.map_items[iid].name, "Follows the game window" if self.map_items[iid].info
+                                                               else "Fixed screen position (old style)") if iid in self.map_items else "")
+
+        row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(10, 12))
+        make_button(row, "Import MIDI", app.import_midi, "primary").pack(side="left", fill="x", expand=True)
+        latest = make_button(row, "Latest", app.import_latest_midi, "secondary", font=FONT_SMALL, padx=10)
+        latest.pack(side="left", padx=(6, 0), fill="y")
+        Tooltip(latest, ("Latest download", "Import the newest MIDI file in your Downloads folder"))
+        self.menu = tk.Menu(self, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"], activebackground=THEME["ACCENT"],
+                            activeforeground="#ffffff", font=FONT, bd=0)
+
+    def _tree(self, cols, heads, height):
+        wrap = tk.Frame(self, bg=THEME["CARD"]); wrap.pack(fill="both", expand=True, padx=12)
+        tree = ttk.Treeview(wrap, columns=cols, show="headings", selectmode="browse", height=height, style="Lib.Treeview")
+        for col, (title, w, stretch) in zip(cols, heads):
+            tree.heading(col, text=title, anchor="w")
+            tree.column(col, width=w, minwidth=40, anchor="w", stretch=stretch)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        return tree
+
+    # ---- search box ----
+    def _focus_in(self, _e):
+        if self._placeholder:
+            self._placeholder = False
+            self.entry.delete(0, "end")
+            self.entry.config(fg=THEME["TEXT"])
+
+    def _focus_out(self, _e):
+        if not self.entry.get():
+            self._placeholder = True
+            self.entry.insert(0, self.PLACEHOLDER)
+            self.entry.config(fg=THEME["MUTED"])
+
+    def focus_search(self):
+        self.entry.focus_set()
+        self.entry.select_range(0, "end")
+
+    def _focus_list(self):
+        kids = self.tree.get_children()
+        if kids:
+            if not self.tree.selection():
+                self.tree.selection_set(kids[0])
+            self.tree.focus(self.tree.selection()[0])
+        self.tree.focus_set()
+        return "break"
+
+    # ---- data ----
+    def _on_sort(self, _e=None):
+        self.sort_var.set(dict(SORTS)[self.sort_label.get()])
+        self.app.settings["sort"] = self.sort_var.get()
+        self.app.settings.save()
+        self.tree.focus_set()
+        self._fill()
+
+    def _on_filter(self):
+        self.app.settings["filter"] = int(self.filter_var.get())
+        self.app.settings["style_filter"] = self.style_var.get()
+        self.app.settings.save()
+        self._fill()
+
+    def refresh(self):
+        roots = [self.app.library_dir]
+        examples = APP_DIR / "examples"
+        if examples.is_dir() and examples.resolve() != Path(self.app.library_dir).resolve():
+            roots.append(examples)
+        songs, self.maps = scan_library(roots)
+        self.songs = group_songs(songs)
+        self._fill(force=True)
+        self._fill_maps()
+        self.app.on_library_scanned(self.maps)
+
+    def _fill(self, force=False):
+        q = "" if self._placeholder else self.search.get().strip().lower()
+        want, style, order = int(self.filter_var.get()), self.style_var.get(), self.sort_var.get()
+        sig = (q, want, style, order, id(self.songs))
+        if sig == self._sig and not force:                 # nothing changed: keep rows and selection as they are
+            return
+        self._sig = sig
+        sel = self.tree.selection()
+        keep = self.items.get(sel[0]) if sel else None
+        self.items = {}
+        self.tree.delete(*self.tree.get_children())
+        shown = [(n, s) for n, s in enumerate(self.songs)
+                 if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style))]
+        shown.sort(key=lambda ns: SORT_KEYS[order](ns[1]))
+        for n, s in shown:
+            iid = f"s{n}"
+            self.items[iid] = s
+            self.tree.insert("", "end", iid=iid, values=(s.name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
+            if s is keep:
+                self.tree.selection_set(iid)
+        if not self.songs:
+            self.lbl_empty.config(text="No songs yet. Import a MIDI file, or put song .json files in the library folder.")
+        elif not self.items:
+            self.lbl_empty.config(text="Nothing matches." if (q or want or style) else "")
+        else:
+            self.lbl_empty.config(text="")
+
+    def _fill_maps(self):
+        self.map_items = {}
+        self.map_tree.delete(*self.map_tree.get_children())
+        for n, e in enumerate(self.maps):
+            iid = f"m{n}"
+            self.map_items[iid] = e
+            self.map_tree.insert("", "end", iid=iid, values=(e.name, "follows window" if e.info else "fixed position"))
+
+    # ---- mouse and keys ----
+    def _entry_at(self, tree, items, event=None):
+        iid = tree.identify_row(event.y) if event is not None else ""
+        if iid:
+            tree.selection_set(iid)
+        else:
+            sel = tree.selection()
+            iid = sel[0] if sel else ""
+        return items.get(iid)
+
+    def _on_double(self, tree, event, items, action):
+        if tree.identify_region(event.x, event.y) == "cell":
+            self._activate(tree, event, items, action)
+
+    def _activate(self, tree, event, items, action):
+        entry = self._entry_at(tree, items, event)
+        if entry:
+            action(entry)
+
+    def _popup_song(self, event):
+        entry = self._entry_at(self.tree, self.items, event)
+        if not entry:
+            return
+        m = self.menu
+        m.delete(0, "end")
+        for i in range(3):
+            m.add_command(label=f"Load into Player {i + 1}", command=lambda i=i: self.app.open_entry(entry, i))
+        m.add_separator()
+        sub = tk.Menu(m, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"], activebackground=THEME["ACCENT"],
+                      activeforeground="#ffffff", font=FONT, bd=0)
+        for key in ("balanced", "stacked", "sequential"):
+            sub.add_command(label=STYLE_NAMES[key], command=lambda k=key: self.app.mark_song_style(entry, k))
+        sub.add_command(label="No style", command=lambda: self.app.mark_song_style(entry, ""))
+        m.add_cascade(label="Mark as", menu=sub)
+        m.add_command(label="Show in folder", command=lambda: open_in_explorer(entry.path))
+        m.tk_popup(event.x_root, event.y_root)
+
+    def _popup_map(self, event):
+        entry = self._entry_at(self.map_tree, self.map_items, event)
+        if not entry:
+            return
+        m = self.menu
+        m.delete(0, "end")
+        m.add_command(label="Use for all players", command=lambda: self.app.load_map_entry(entry))
+        for i in range(3):
+            m.add_command(label=f"Load into Player {i + 1}", command=lambda i=i: self.app.load_map_entry(entry, i))
+        m.add_separator()
+        m.add_command(label="Show in folder", command=lambda: open_in_explorer(entry.path))
+        m.tk_popup(event.x_root, event.y_root)
+
+
+def short_window_text(info):
+    """Short text for a player box ('Window found', ...). The long version is shown when playing starts."""
+    text = info.get("text", "")
+    if not text:
+        return ""
+    if info.get("level") == "ok":
+        return "Window found"
+    low = text.lower()
+    if "not found" in low or "unavailable" in low:
+        return "Window not found"
+    if "minimized" in low:
+        return "Window minimized"
+    if "map was made at" in low:
+        return "Window size differs"
+    return "Check the window"
+
+
+class PlayerBox(tk.Frame):
+    """A tall box for one player: song, map, window and progress."""
+
+    def __init__(self, parent, app, track):
+        super().__init__(parent, bg=THEME["CARD"], highlightthickness=1, highlightbackground=THEME["BORDER"])
+        self.app, self.track = app, track
+        self.color = PLAYER_COLORS[track.index]
+        self._last = None
+        tk.Frame(self, bg=self.color, height=4).pack(fill="x")
+        body = tk.Frame(self, bg=THEME["CARD"]); body.pack(fill="both", expand=True, padx=12, pady=(6, 8))
+        r = tk.Frame(body, bg=THEME["CARD"]); r.pack(fill="x")
+        tk.Label(r, text=track.label, bg=THEME["CARD"], fg=self.color, font=FONT_BOLD).pack(side="left")
+        self.lbl_count = tk.Label(r, text="", bg=THEME["CARD"], fg=THEME["MUTED"], font=("Consolas", 9))
+        self.lbl_count.pack(side="right")
+        self.lbl_song = tk.Label(body, text="", anchor="nw", justify="left", wraplength=150, height=2, bg=THEME["CARD"],
+                                 fg=THEME["TEXT"], font=("Segoe UI", 10, "bold"))
+        self.lbl_song.pack(fill="x", pady=(2, 0))
+        self.lbl_meta = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
+        self.lbl_meta.pack(fill="x")
+        self.lbl_map = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT)
+        self.lbl_map.pack(fill="x", pady=(4, 0))
+        self.lbl_window = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
+        self.lbl_window.pack(fill="x", pady=(2, 0))
+        self._window_text = ""
+        Tooltip(self.lbl_song, lambda: (self.track.song_name, f"{len(self.track.song.events)} notes, {fmt_time(self.track.song.duration)}")
+                if self.track.song else "")
+        Tooltip(self.lbl_map, lambda: (self.track.map_name, str(self.track.map_path or "")) if self.track.notemap else "")
+        Tooltip(self.lbl_window, lambda: self._window_text)
+        self.refresh()
+
+    def refresh(self):
+        tr = self.track
+        if tr.song:
+            self.lbl_song.config(text=shorten(tr.song_name, 34), fg=THEME["TEXT"])
+            self.lbl_meta.config(text=f"{len(tr.song.events)} notes, {fmt_time(tr.song.duration)}")
+        else:
+            self.lbl_song.config(text="No song", fg=THEME["MUTED"])
+            self.lbl_meta.config(text="")
+        if tr.notemap:
+            self.lbl_map.config(text="Map: " + shorten(tr.map_name, 20), fg=THEME["TEXT"])
+        else:
+            self.lbl_map.config(text="Map: none", fg=THEME["MUTED"])
+        self._last = None
+        self.tick(self.app.engine.pos, force=True)
+
+    def set_window_status(self, info):
+        level = info.get("level", "info") if info else "info"
+        color = {"ok": THEME["SUCCESS"], "warn": THEME["WARNING"]}.get(level, THEME["MUTED"])
+        self.lbl_window.config(text=short_window_text(info or {}), fg=color)
+        self._window_text = (info or {}).get("text", "")
+
+    def tick(self, pos, force=False):
+        tr = self.track
+        key = (tr.played, id(tr.song))
+        if key == self._last and not force:
+            return
+        self._last = key
+        total = len(tr.song.events) if tr.song else 0
+        self.lbl_count.config(text=f"{tr.played}/{total}" if total else "")
+class MidiImportDialog(tk.Toplevel):
+    """Pick how many players and how the song is shared out, then import."""
+    DESC = {
+        "balanced": ("Chords stay together and fast runs are shared between players.",
+                     "Keeps the timing. Notes that cannot be clicked in time are left out."),
+        "stacked": ("One voice per player: top, middle, bottom.",
+                    "Every note, pushed apart so none is skipped. Dense songs can slow down."),
+        "sequential": ("Chord notes are played one after another, passed between players.", ""),
+    }
+
+    def __init__(self, app, path):
+        super().__init__(app.root)
+        self.app, self.path = app, Path(path)
+        s = app.settings
+        self.title("Import MIDI")
+        self.configure(bg=THEME["CARD"])
+        self.resizable(False, False)
+        self.transient(app.root)
+        self.grab_set()
+        self.players = tk.IntVar(value=int(s["midi_players"]))
+        self.style = tk.StringVar(value=s["midi_style"] if s["midi_style"] in MIDI_STYLES else "balanced")
+        self.gap_single, self.gap_multi = f"{s['midi_gap_single']:.2f}", f"{s['midi_gap_multi']:.2f}"
+        self.gap = tk.StringVar()
+        self.shift = tk.StringVar(value=str(int(s["midi_shift_ms"])))
+        self.stretch = tk.StringVar(value=f"{s['midi_stretch']:.1f}")
+        self.speed = tk.StringVar(value=f"{s['midi_speed']:.2f}")
+        self.drums = tk.BooleanVar(value=bool(s["midi_drums"]))
+        self._shown_players = None
+
+        tk.Label(self, text=self.path.name, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_LARGE,
+                 wraplength=400, justify="left").pack(anchor="w", padx=18, pady=(16, 2))
+        tk.Label(self, text="Notes are moved up or down by octaves to fit the keytar.", bg=THEME["CARD"],
+                 fg=THEME["MUTED"], font=FONT_SMALL).pack(anchor="w", padx=18)
+
+        row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(14, 0))
+        tk.Label(row, text="Players", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=7, anchor="w").pack(side="left")
+        Segmented(row, (("1", 1), ("2", 2), ("3", 3)), self.players, self._players_changed, padx=14,
+                  font=FONT).pack(side="left")
+
+        tk.Label(self, text="Style", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(anchor="w", padx=18, pady=(14, 2))
+        self.style_rows = {}
+        for key, title in (("balanced", "Balanced"), ("stacked", "Stacked"), ("sequential", "One by one")):
+            box = tk.Frame(self, bg=THEME["CARD"]); box.pack(fill="x", padx=18, pady=1)
+            rb = tk.Radiobutton(box, text=title, value=key, variable=self.style, bg=THEME["CARD"], fg=THEME["TEXT"],
+                                selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                                disabledforeground="#4d4559", font=FONT_BOLD, anchor="w", highlightthickness=0)
+            rb.pack(anchor="w")
+            lbl = tk.Label(box, text="", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL, justify="left",
+                           wraplength=390, anchor="w")
+            lbl.pack(anchor="w", padx=(22, 0))
+            self.style_rows[key] = (rb, lbl)
+
+        self.more_open = False
+        self.btn_more = make_button(self, "More options  ▾", self._toggle_more, "ghost", font=FONT_SMALL)
+        self.btn_more.pack(anchor="w", padx=14, pady=(10, 0))
+        self.more = tk.Frame(self, bg=THEME["CARD"])
+        for r_, (label, var) in enumerate((("Smallest gap between one player's notes (seconds)", self.gap),
+                                           ("Allow a note to start late by up to (ms), Balanced only", self.shift),
+                                           ("Slow very fast parts down by up to (seconds), 0 = leave notes out", self.stretch),
+                                           ("Import speed (1.00 = original)", self.speed))):
+            tk.Label(self.more, text=label, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_SMALL,
+                     anchor="w").grid(row=r_, column=0, sticky="w", pady=3)
+            make_entry(self.more, var, 7).grid(row=r_, column=1, padx=(10, 0), pady=3)
+        tk.Checkbutton(self.more, text="Ignore drum tracks", variable=self.drums, bg=THEME["CARD"], fg=THEME["TEXT"],
+                       selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                       font=FONT_SMALL, highlightthickness=0).grid(row=4, column=0, sticky="w", pady=3)
+
+        row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(12, 16), side="bottom")
+        make_button(row, "Import", self._go, "primary").pack(side="left")
+        make_button(row, "Cancel", self.destroy, "ghost").pack(side="left", padx=8)
+        self.bind("<Return>", lambda e: self._go())
+        self.bind("<Escape>", lambda e: self.destroy())
+        self._players_changed()
+        self.update_idletasks()
+        r = app.root
+        self.geometry(f"+{r.winfo_rootx() + 90}+{r.winfo_rooty() + 70}")
+        set_dark_titlebar(self)
+
+    def _toggle_more(self):
+        self.more_open = not self.more_open
+        if self.more_open:
+            self.more.pack(anchor="w", padx=18, before=self.btn_more.master.winfo_children()[-1])
+            self.btn_more.config(text="More options  ▴")
+        else:
+            self.more.pack_forget()
+            self.btn_more.config(text="More options  ▾")
+        self.update_idletasks()
+
+    def _players_changed(self):
+        n = int(self.players.get())
+        if self._shown_players is not None:                      # remember the gap typed for the previous count
+            if self._shown_players == 1:
+                self.gap_single = self.gap.get()
+            else:
+                self.gap_multi = self.gap.get()
+        self._shown_players = n
+        self.gap.set(self.gap_single if n == 1 else self.gap_multi)
+        if n == 1 and self.style.get() == "sequential":
+            self.style.set("balanced")
+        for key, (rb, lbl) in self.style_rows.items():
+            first, single = self.DESC[key]
+            lbl.config(text=single if (n == 1 and single) else first)
+            rb.config(state="disabled" if (key == "sequential" and n == 1) else "normal")
+
+    def _go(self):
+        s, n = self.app.settings, int(self.players.get())
+        try:
+            self._players_changed()                              # store the gap currently shown
+            gap_single = clamp(float(self.gap_single.replace(",", ".")), 0.02, 2.0)
+            gap_multi = clamp(float(self.gap_multi.replace(",", ".")), 0.02, 2.0)
+            shift = int(clamp(float(self.shift.get().replace(",", ".")), 0, 200))
+            stretch = clamp(float(self.stretch.get().replace(",", ".")), 0.0, 5.0)
+            speed = clamp(float(self.speed.get().replace(",", ".")), 0.25, 4.0)
+        except ValueError:
+            messagebox.showwarning("Check the numbers", "Enter numbers such as 0.10, 45, 1.5 or 1.25 under More options.", parent=self)
+            return
+        style = self.style.get()
+        s["midi_players"], s["midi_style"] = n, style
+        s["midi_gap_single"], s["midi_gap_multi"] = float(gap_single), float(gap_multi)
+        s["midi_shift_ms"], s["midi_speed"], s["midi_drums"] = shift, float(speed), bool(self.drums.get())
+        s["midi_stretch"] = float(stretch)
+        s.save()
+        try:
+            res = convert_midi(self.path, n, style, gap_single if n == 1 else gap_multi, self.drums.get(),
+                               1.0 / speed, shift / 1000.0, stretch)
+            songs, stem = self.app.songs_dir(), safe_filename(self.path.stem, "song")
+            if n == 1:
+                files = [unique_path(songs, stem)]
+            else:
+                files = unique_group(songs, f"{stem} - {STYLE_LABELS[style]}", n)
+            for f, part in zip(files, res.parts):
+                f.write_text(json.dumps(part, indent=2), encoding="utf-8")
+        except Exception as e:
+            messagebox.showerror("Could not import", str(e), parent=self)
+            return
+        self.destroy()
+        self.app.finish_import(files, res)
+
+
+class App:
+    def __init__(self, root, settings=None):
+        self.root = root
+        root.title(APP_NAME)
+        root.configure(bg=THEME["BG"])
+        root.minsize(700, 400)
+        root.resizable(True, True)
+
+        self.settings = settings or Settings()
+        self.library_dir = Path(self.settings["library_dir"] or default_library_dir())
+        try:
+            self.library_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+
+        self.engine = Engine()
+        self.tracks = [Track(0), Track(1), Track(2)]
+        self.cmd_q = queue.Queue()
+        self.players = tk.IntVar(value=int(self.settings["players"]))
+        self.loop_var = tk.BooleanVar(value=bool(self.settings["loop"]))
+        self.topmost_var = tk.BooleanVar(value=bool(self.settings["topmost"]))
+        self.hotkeys_var = tk.BooleanVar(value=bool(self.settings["hotkeys"]))
+        self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
+        self.hotkeys_on = self.hotkeys_var.get()
+        self.calibrator = None
+        self.maps = []
+        self._width, self._height, self._pos = 900, 0, ""
+        self._seeking = False
+        self._last_state = Engine.IDLE
+        self._last_window_check = 0.0
+        self._last_piano = None
+        self.tempo = snap_tempo(float(self.settings["tempo"]))
+        self.engine.tempo = self.tempo
+        self.engine.loop = self.loop_var.get()
+        self.engine.fix_size = self.fixsize_var.get()
+
+        self._rebuilding = False
+        self._toggles = []
+        self._last_status = ("", "info")
+        apply_accent(self.settings["accent"])
+        self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
+        self._setup_style()
+        self._build_ui()
+        self._apply_geometry()
+        self.set_players(self.players.get(), save=False)
+        self.fit_height(initial=True)
+        self.set_tempo(self.tempo)
+        self.root.attributes("-topmost", self.topmost_var.get())
+        self.refresh_library()
+        self.restore_session()
+        self.setup_hotkeys()
+        self._bind_keys()
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.after(80, lambda: set_dark_titlebar(root))
+        self._tick_id = root.after(33, self._tick)
+
+    # ---------- paths ----------
+    def maps_dir(self):
+        d = self.library_dir / "maps"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def songs_dir(self):
+        d = self.library_dir / "songs"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    # ---------- style ----------
+    def _setup_style(self):
+        st = ttk.Style(self.root)
+        try:
+            st.theme_use("clam")
+        except Exception:
+            pass
+        T = THEME
+        st.configure("Lib.Treeview", background=T["PANEL"], fieldbackground=T["PANEL"], foreground=T["TEXT"],
+                     borderwidth=0, rowheight=24, font=FONT)
+        st.layout("Lib.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        st.configure("Lib.Treeview.Heading", background=T["PANEL_DARK"], foreground=T["MUTED"], relief="flat",
+                     font=FONT_SMALL, borderwidth=0)
+        st.map("Lib.Treeview", background=[("selected", T["ACCENT_SOFT"])], foreground=[("selected", "#ffffff")])
+        st.map("Lib.Treeview.Heading", background=[("active", T["PANEL_DARK"])])
+        st.configure("Vertical.TScrollbar", background=T["BORDER"], troughcolor=T["PANEL_DARK"], bordercolor=T["PANEL_DARK"],
+                     arrowcolor=T["MUTED"], lightcolor=T["BORDER"], darkcolor=T["BORDER"], gripcount=0, arrowsize=12)
+        st.map("Vertical.TScrollbar", background=[("active", T["ACCENT_SOFT"]), ("disabled", T["PANEL_DARK"])],
+               lightcolor=[("active", T["ACCENT_SOFT"])], darkcolor=[("active", T["ACCENT_SOFT"])])
+        st.configure("Horizontal.TScale", troughcolor=T["PANEL_DARK"], background=T["ACCENT"], bordercolor=T["BORDER"],
+                     lightcolor=T["ACCENT"], darkcolor=T["ACCENT_SOFT"], gripcount=0)
+        st.map("Horizontal.TScale", background=[("active", T["ACCENT_SOFT"])],
+               lightcolor=[("active", T["ACCENT_SOFT"])])
+        st.configure("Neon.Horizontal.TProgressbar", troughcolor=T["PANEL_DARK"], background=T["ACCENT"],
+                     bordercolor=T["PANEL_DARK"], lightcolor=T["ACCENT"], darkcolor=T["ACCENT"])
+        st.configure("TCombobox", fieldbackground=T["PANEL"], background=T["PANEL"], foreground=T["TEXT"],
+                     arrowcolor=T["TEXT"], bordercolor=T["BORDER"], lightcolor=T["BORDER"], darkcolor=T["BORDER"],
+                     selectbackground=T["PANEL"], selectforeground=T["TEXT"])
+        st.map("TCombobox", fieldbackground=[("readonly", T["PANEL"])], foreground=[("readonly", T["TEXT"])],
+               bordercolor=[("focus", T["ACCENT"])], lightcolor=[("focus", T["ACCENT"])], darkcolor=[("focus", T["ACCENT"])])
+        self.root.option_add("*TCombobox*Listbox.background", T["PANEL"])
+        self.root.option_add("*TCombobox*Listbox.foreground", T["TEXT"])
+        self.root.option_add("*TCombobox*Listbox.selectBackground", T["ACCENT"])
+
+    def _apply_geometry(self):
+        m = re.fullmatch(r"(\d+)x(\d+)(\+-?\d+\+-?\d+)?", self.settings["geometry"] or "")
+        if m and int(m.group(1)) >= 700:
+            self._width, self._height, self._pos = int(m.group(1)), int(m.group(2)), m.group(3) or ""
+        self.root.bind("<Configure>", self._on_root_configure)
+
+    def _on_root_configure(self, e):
+        if e.widget is self.root and e.width > 300 and e.height > 200:
+            self._width, self._height = e.width, e.height
+
+    def fit_height(self, initial=False):
+        """The window is never smaller than its content (so nothing, like the speed knob, gets cropped).
+        You can make it larger in both directions; the extra room goes to the piano and the song list."""
+        try:
+            self.root.update_idletasks()
+            rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+            self.root.minsize(rw, rh)
+            self.root.geometry(f"{max(self._width, rw)}x{max(self._height, rh)}{self._pos if initial else ''}")
+        except tk.TclError:
+            pass
+
+    # ---------- layout ----------
+    def _build_ui(self):
+        T, root = THEME, self.root
+        header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=18, pady=(12, 8))
+        tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left")
+        self.menu_btn = tk.Menubutton(header, text="Menu", bg=T["PANEL"], fg=T["TEXT"], activebackground=T["BORDER"],
+                                      activeforeground=T["TEXT"], relief="flat", bd=0, padx=12, pady=4, font=FONT_BOLD,
+                                      cursor="hand2", direction="below")
+        self.menu_btn["menu"] = self._build_menu(self.menu_btn)
+        self.menu_btn.pack(side="right")
+        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
+        Segmented(header, (("1", 1), ("2", 2), ("3", 3)), self.players, lambda: self.set_players(self.players.get()),
+                  padx=14, font=FONT).pack(side="right", padx=(0, 12))
+        tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
+        self.hotkey_switch = ToggleSwitch(header, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
+        self.hotkey_switch.pack(side="right", padx=(0, 22))
+        Tooltip(self.hotkey_switch, ("Hotkeys on / off",
+                                     "Off: 9, 8, 0, - and = do nothing, so you can type freely. F10 still stops a song."))
+
+        body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
+        left = tk.Frame(body, bg=T["BG"]); left.pack(side="left", fill="y", padx=(0, 14))
+        self.library = LibraryPanel(left, self)
+        self.library.pack(fill="both", expand=True)
+
+        right = tk.Frame(body, bg=T["BG"]); right.pack(side="left", fill="both", expand=True)
+        self.piano = PianoView(right, height=150)
+        self.piano.pack(fill="both", expand=True)
+        self.piano.on_scrub = self.scrub
+        self.piano_tip = Tooltip(self.piano, ("Look through the song", "Scroll the mouse wheel (Shift = bigger steps) or drag up and down. "
+                                              "Pause first if it is playing."), delay=900)
+        self.boxes_frame = tk.Frame(right, bg=T["BG"]); self.boxes_frame.pack(fill="x", pady=(8, 8))
+        self.boxes = [PlayerBox(self.boxes_frame, self, tr) for tr in self.tracks]
+
+        panel = tk.Frame(right, bg=T["CARD"], highlightthickness=1, highlightbackground=T["BORDER"])
+        panel.pack(fill="x")
+        inner = tk.Frame(panel, bg=T["CARD"]); inner.pack(fill="x", padx=14, pady=(10, 2))
+        inner.columnconfigure(0, weight=1)
+        left_t = tk.Frame(inner, bg=T["CARD"]); left_t.grid(row=0, column=0, sticky="nsew")
+        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x")
+        self.btn_start = make_button(r, "Start", self.cmd_start, "success", width=6)
+        self.btn_start.pack(side="left")
+        self.btn_pause = make_button(r, "Pause", self.cmd_pause, "warn", width=6)
+        self.btn_pause.pack(side="left", padx=6)
+        self.btn_stop = make_button(r, "Stop", self.cmd_stop, "secondary", width=6)
+        self.btn_stop.pack(side="left")
+        tk.Checkbutton(r, text="Loop", variable=self.loop_var, command=self._on_loop, bg=T["CARD"], fg=T["TEXT"],
+                       selectcolor=T["PANEL"], activebackground=T["CARD"], activeforeground=T["TEXT"], font=FONT,
+                       highlightthickness=0, cursor="hand2").pack(side="left", padx=12)
+        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x", pady=(14, 0))
+        self.lbl_time = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
+        self.lbl_time.pack(side="left")
+        self.progress_var = tk.DoubleVar(value=0)
+        self.progress_scale = ttk.Scale(r, from_=0, to=1, orient="horizontal", variable=self.progress_var, state="disabled")
+        self.progress_scale.pack(side="left", fill="x", expand=True, padx=8)
+        self.progress_scale.bind("<ButtonPress-1>", lambda e: setattr(self, "_seeking", True))
+        self.progress_scale.bind("<ButtonRelease-1>", self._on_seek_release)
+        self.lbl_total = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
+        self.lbl_total.pack(side="left")
+
+        knob_box = tk.Frame(inner, bg=T["CARD"]); knob_box.grid(row=0, column=1, padx=(14, 0))
+        make_button(knob_box, "−", lambda: self.cmd_speed(-1), "secondary", font=FONT_BOLD, width=1, padx=7).pack(side="left")
+        self.knob = Knob(knob_box, command=self._on_knob)
+        self.knob.pack(side="left", padx=4)
+        make_button(knob_box, "+", lambda: self.cmd_speed(1), "secondary", font=FONT_BOLD, width=1, padx=7).pack(side="left")
+        make_button(knob_box, "1x", lambda: self.set_tempo(1.0), "ghost", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
+
+        self.status_var = tk.StringVar(value="Double-click a song, then a note map.")
+        self.lbl_status = tk.Label(panel, textvariable=self.status_var, bg=T["CARD"], fg=T["MUTED"], font=FONT,
+                                   anchor="nw", justify="left", wraplength=520, height=2)
+        self.lbl_status.pack(fill="x", padx=14, pady=(0, 6))
+        tk.Label(right, text="9 start   8 pause   0 stop   - slower   = faster   F10 stops even with hotkeys off",
+                 bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL, anchor="w").pack(fill="x", pady=(6, 0))
+        self._update_controls(Engine.IDLE)
+
+    def _build_menu(self, parent):
+        T = THEME
+        menu = tk.Menu(parent, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
+                       activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0, selectcolor=T["SUCCESS"])
+        self._toggles = []
+
+        def toggle(text, var, command):
+            """An on/off entry. The state is written in the entry itself (green filled dot = on, hollow dot = off),
+            so it is readable on any background."""
+            last = menu.index("end")
+            idx = 0 if last is None else last + 1
+
+            def flip():
+                var.set(not var.get())
+                command()
+                self._refresh_toggles()
+            menu.add_command(label=text, command=flip)
+            self._toggles.append((menu, idx, text, var))
+        toggle("Always on top", self.topmost_var, self._on_topmost)
+        toggle("Hotkeys (9 8 0 - =). F10 always stops", self.hotkeys_var, self._on_hotkeys_toggle)
+        toggle("Resize game windows to their map when starting", self.fixsize_var, self._on_fixsize)
+        menu.add_separator()
+        theme = tk.Menu(menu, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
+                        activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0)
+        for name, color in THEME_PRESETS:
+            theme.add_command(label=f"●   {name}", foreground=fit_accent(color), command=lambda c=color: self.apply_theme(c))
+        theme.add_separator()
+        theme.add_command(label="Pick another color…", command=self.choose_custom_theme)
+        menu.add_cascade(label="Theme color", menu=theme)
+        menu.add_separator()
+        menu.add_command(label="Arrange game windows", command=self.arrange_windows)
+        menu.add_command(label="Remember where the game windows are", command=self.remember_positions)
+        menu.add_separator()
+        menu.add_command(label="Open a song or note map file…", command=lambda: self.open_files_dialog(None))
+        menu.add_command(label="Change library folder…", command=self.choose_library)
+        menu.add_command(label="Open library folder", command=self.open_library_folder)
+        menu.add_command(label="Refresh library", command=self.refresh_library)
+        self._refresh_toggles()
+        return menu
+
+    def _refresh_toggles(self):
+        for menu, idx, text, var in self._toggles:
+            on = bool(var.get())
+            try:
+                menu.entryconfigure(idx, label=f"{'●' if on else '○'}   {text}",
+                                    foreground=THEME["SUCCESS"] if on else THEME["TEXT"])
+            except tk.TclError:
+                pass
+
+    # ---------- theme color ----------
+    def apply_theme(self, color):
+        """Change the accent colour of the whole program. The window is rebuilt (your songs, maps and settings stay)."""
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback to change the theme color.", "warn")
+            return
+        c = apply_accent(color)
+        self.settings["accent"] = c
+        self.settings.save()
+        self._rebuilding = True
+        self.root.after(30, lambda: self.rebuild_ui("Theme color changed."))
+
+    def choose_custom_theme(self):
+        res = colorchooser.askcolor(color=THEME["ACCENT"], parent=self.root, title="Theme color")
+        if res and res[1]:
+            self.apply_theme(res[1])
+
+    def rebuild_ui(self, message=None):
+        """Draw the whole window again with the current theme colour, keeping everything loaded."""
+        text, level = self._last_status
+        self._rebuilding = True
+        try:
+            for w in list(self.root.winfo_children()):
+                if not isinstance(w, tk.Toplevel):
+                    w.destroy()
+            self._setup_style()
+            self._build_ui()
+            self.set_players(self.players.get(), save=False)
+            self.set_tempo(self.tempo)
+            self._update_controls(self.engine.state)
+            self.refresh_library()
+            self._last_piano = None
+            self.fit_height()
+            if message:
+                self.status(message, "ok")
+            else:
+                self.status(text, level)
+        finally:
+            self._rebuilding = False
+
+    # ---------- looking through the song ----------
+    def scrub(self, delta):
+        """Scroll / drag over the piano: move through the song. Ignored while it plays, so a stray scroll
+        can never make a song jump."""
+        eng = self.engine
+        if eng.state == Engine.PLAYING:
+            self.status("Pause the song to scroll through it.", "info")
+            return
+        d = eng.duration
+        if d > 0:
+            eng.seek(clamp(eng.pos + delta, 0.0, d))
+
+    # ---------- status ----------
+    def status(self, text, level="info"):
+        color = {"info": THEME["MUTED"], "ok": THEME["SUCCESS"], "warn": THEME["WARNING"], "error": THEME["ERROR"]}[level]
+        self.status_var.set(text)
+        self.lbl_status.config(fg=color)
+        self._last_status = (text, level)
+
+    # ---------- number of players ----------
+    def n_tracks(self):
+        return int(self.players.get())
+
+    def set_players(self, n, save=True):
+        n = n if n in (1, 2, 3) else 1
+        self.engine.stop()
+        self.players.set(n)
+        self.engine.tracks = self.tracks[:n]
+        for box in self.boxes:
+            box.grid_forget()
+        for i in range(3):
+            self.boxes_frame.columnconfigure(i, weight=1 if i < n else 0, uniform="pb" if i < n else "")
+        for i, box in enumerate(self.boxes[:n]):
+            box.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
+        self.piano.set_players(n)
+        if save:
+            self.settings["players"] = n
+            self.settings.save()
+        self._share_maps()
+        self.after_tracks_changed()
+        self.fit_height()
+
+    def after_tracks_changed(self):
+        n = self.n_tracks()
+        d = self.engine.duration
+        self.progress_scale.config(to=max(d, 1.0), state="normal" if d > 0 else "disabled")
+        self.progress_var.set(0)
+        self.lbl_total.config(text=fmt_time(d))
+        self.lbl_time.config(text="00:00")
+        self.piano.set_tracks(self.tracks[:n])
+        self._last_piano = None
+        for box in self.boxes:
+            box.refresh()
+        self.refresh_window_status()
+
+    # ---------- loading ----------
+    def _remember(self, key, idx, path):
+        lst = list(self.settings[key])
+        lst[idx] = str(path) if path else ""
+        self.settings[key] = lst
+        self.settings.save()
+
+    def _missing_text(self, tr):
+        miss = tr.missing_notes()
+        if not miss:
+            return ""
+        shown = ", ".join(miss[:5]) + ("..." if len(miss) > 5 else "")
+        return f" {len(miss)} note(s) are not in the map and will be skipped ({shown})."
+
+    def _share_maps(self):
+        """Players without a map reuse the first window-relative map (same window size and zoom).
+        Returns the labels of the players that got one."""
+        n = self.n_tracks()
+        src = next((t for t in self.tracks[:n] if t.notemap is not None and t.notemap.relative), None)
+        filled = []
+        if src is None:
+            return filled
+        for t in self.tracks[:n]:
+            if t.notemap is None:
+                t.notemap, t.map_path, t.map_name = src.notemap, src.map_path, src.map_name
+                if t.map_path:
+                    self._remember("last_map", t.index, t.map_path)
+                filled.append(t.label)
+        return filled
+
+    def apply_song(self, idx, path, song, name=None, quiet=False):
+        self.engine.stop()
+        tr = self.tracks[idx]
+        tr.song, tr.song_path = song, (Path(path) if path else None)
+        tr.song_name = name or (Path(path).stem if path else "Song")
+        tr.played = 0
+        if path:
+            self._remember("last_song", idx, path)
+        self.after_tracks_changed()
+        if quiet:
+            return
+        text = f"Loaded {tr.song_name} into {tr.label}."
+        if song.skipped:
+            text += f" {song.skipped} unreadable entries were skipped."
+        miss = self._missing_text(tr)
+        self.status(text + miss, "warn" if (miss or song.skipped) else "ok")
+
+    def apply_map(self, idx, path, nm):
+        self.engine.stop()
+        tr = self.tracks[idx]
+        tr.notemap, tr.map_path, tr.map_name = nm, (Path(path) if path else None), (Path(path).stem if path else "Note map")
+        if path:
+            self._remember("last_map", idx, path)
+        shared = self._share_maps()
+        self.after_tracks_changed()
+        miss = self._missing_text(tr)
+        text = f"Loaded map {tr.map_name} into {tr.label}."
+        if shared:
+            text += f" Also used for {' and '.join(shared)} (same window size)."
+        if not nm.relative:
+            text += " Old-style map: keep the game window where it was when you made it, or make a new one."
+        self.status(text + miss, "warn" if (miss or not nm.relative) else "ok")
+
+    def load_song_file(self, path, idx, quiet=False):
+        try:
+            kind, obj = read_any(path)
+            if kind != "song":
+                raise ValueError(f"{Path(path).name} is a note map, not a song.")
+        except ValueError as e:
+            if not quiet:
+                messagebox.showerror("Can't open song", str(e), parent=self.root)
+            return False
+        self.apply_song(idx, path, obj)
+        return True
+
+    def load_map_file(self, path, idx, quiet=False):
+        try:
+            kind, obj = read_any(path)
+            if kind != "map":
+                raise ValueError(f"{Path(path).name} is a song, not a note map.")
+        except ValueError as e:
+            if not quiet:
+                messagebox.showerror("Can't open note map", str(e), parent=self.root)
+            return False
+        self.apply_map(idx, path, obj)
+        return True
+
+    def smart_load(self, paths, target=None):
+        """Load any mix of song and map files. Works out which is which; files named
+        *_player1 / *_player2 / *_player3 go to the matching players."""
+        songs, maps, errors = [], [], []
+        for p in paths:
+            try:
+                kind, obj = read_any(p)
+            except ValueError as e:
+                errors.append(str(e))
+                continue
+            (songs if kind == "song" else maps).append((Path(p), obj))
+        if songs:
+            if target is not None:
+                plan = [(target, songs[0])]
+            else:
+                by_n = {}
+                for item in songs:
+                    m = PLAYER_SUFFIX.match(item[0].stem)
+                    if m:
+                        by_n[int(m.group("n")) - 1] = item
+                plan = list(by_n.items()) if by_n else list(enumerate(songs[:3]))
+            need = max(i for i, _ in plan) + 1
+            if need > self.n_tracks() or (target is None and need < self.n_tracks()):
+                self.set_players(max(need, 1))
+            for idx, (p, obj) in plan:
+                self.apply_song(idx, p, obj)
+        if maps:
+            plan = [(target, maps[0])] if target is not None else list(enumerate(maps[:3]))
+            need = max(i for i, _ in plan) + 1
+            if need > self.n_tracks():
+                self.set_players(need)
+            for idx, (p, obj) in plan:
+                self.apply_map(idx, p, obj)
+        if errors:
+            messagebox.showerror("Some files could not be opened", "\n".join(errors[:6]), parent=self.root)
+
+    def open_entry(self, entry, target=None):
+        """Load a song from the list. All parts go to their own players and the player count follows the song."""
+        files = entry.files()
+        if target is not None:
+            if target >= self.n_tracks():
+                self.set_players(target + 1)
+            self.load_song_file(files[min(files)], target)
+            return
+        n = entry.count
+        if n != self.n_tracks():
+            self.set_players(n)
+        for idx in range(n):
+            if idx + 1 in files:
+                self.load_song_file(files[idx + 1], idx)
+            else:
+                self.tracks[idx].song, self.tracks[idx].song_name = None, ""
+        self.after_tracks_changed()
+        self.status(f"Loaded {entry.name}" + (f" for {n} players." if n > 1 else "."), "ok")
+        miss = "".join(self._missing_text(t) for t in self.tracks[:n])
+        if miss:
+            self.status(self.status_var.get() + miss, "warn")
+
+    def load_map_entry(self, entry, target=None):
+        """Load a note map from the list: into every player (double-click) or into one player (right-click)."""
+        try:
+            kind, nm = read_any(entry.path)
+            if kind != "map":
+                raise ValueError(f"{entry.path.name} is a song, not a note map.")
+        except ValueError as e:
+            messagebox.showerror("Can't open note map", str(e), parent=self.root)
+            return
+        if target is not None:
+            if target >= self.n_tracks():
+                self.set_players(target + 1)
+            self.apply_map(target, entry.path, nm)
+            return
+        n = self.n_tracks()
+        for i in range(n):
+            self.apply_map(i, entry.path, nm)
+        text = f"Using {entry.name} for " + ("Player 1." if n == 1 else f"all {n} players.")
+        miss = "".join(self._missing_text(t) for t in self.tracks[:n])
+        if not nm.relative:
+            text += " Old-style map: keep the game window where it was when you made it, or make a new one."
+        self.status(text + miss, "warn" if (miss or not nm.relative) else "ok")
+
+    def mark_song_style(self, entry, style):
+        """Right-click 'Mark as': put the style in the song's file name so the style filter can find it."""
+        try:
+            retag_song(entry, style)
+        except FileExistsError as e:
+            messagebox.showwarning("Can't rename", f"{e} already exists.", parent=self.root)
+            return
+        except OSError as e:
+            messagebox.showerror("Can't rename", str(e), parent=self.root)
+            return
+        self.refresh_library()
+        self.status(f"Marked {entry.name} as {STYLE_NAMES[style] or 'no style'}.", "ok")
+
+    def open_files_dialog(self, target=None):
+        paths = filedialog.askopenfilenames(parent=self.root, initialdir=str(self.library_dir),
+                                            title="Open songs and note maps",
+                                            filetypes=[("Songs and note maps", "*.json"), ("All files", "*.*")])
+        if paths:
+            self.smart_load(list(paths), target)
+
+    def restore_session(self):
+        for i in (0, 1, 2):
+            sp, mp = self.settings["last_song"][i], self.settings["last_map"][i]
+            if mp and Path(mp).is_file():
+                self.load_map_file(mp, i, quiet=True)
+            if sp and Path(sp).is_file():
+                self.load_song_file(sp, i, quiet=True)
+        if any(t.song or t.notemap for t in self.tracks[: self.n_tracks()]):
+            self.status("Restored your last session. Press Start (9) when the game is ready.", "info")
+
+    # ---------- library ----------
+    def refresh_library(self):
+        try:
+            self.library.refresh()
+        except Exception as e:
+            self.status(f"Could not read the library folder: {e}", "warn")
+
+    def choose_library(self):
+        d = filedialog.askdirectory(parent=self.root, initialdir=str(self.library_dir), title="Choose your library folder")
+        if d:
+            self.library_dir = Path(d)
+            self.settings["library_dir"] = str(self.library_dir)
+            self.settings.save()
+            self.refresh_library()
+
+    def open_library_folder(self):
+        try:
+            self.library_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+        open_in_explorer(self.library_dir)
+
+    # ---------- tools ----------
+    def open_calibrator(self, idx=None):
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback before making a note map.", "warn")
+            return
+        if idx is None:                                    # first player that has no map yet
+            idx = next((t.index for t in self.tracks[: self.n_tracks()] if t.notemap is None), 0)
+        if self.calibrator is not None:
+            try:
+                if self.calibrator.winfo_exists():
+                    self.calibrator.lift()
+                    return
+            except tk.TclError:
+                pass
+        self.calibrator = Calibrator(self, idx, self._calibrated)
+
+    def _calibrated(self, idx, nm, path):
+        self.refresh_library()
+        self.apply_map(idx, path, nm)
+        self.status(f"Saved and loaded {Path(path).name}. Try it with a song.", "ok")
+
+    def on_library_scanned(self, maps):
+        self.maps = maps
+
+    def import_midi(self, path=None):
+        if mido is None:
+            messagebox.showinfo("One more package needed",
+                                "MIDI import needs the 'mido' package.\n\nRun install.bat again, or run:\n"
+                                "python -m pip install mido", parent=self.root)
+            return
+        if path is None:
+            downloads = Path.home() / "Downloads"
+            path = filedialog.askopenfilename(parent=self.root, initialdir=str(downloads if downloads.is_dir() else self.library_dir),
+                                              title="Choose a MIDI file",
+                                              filetypes=[("MIDI files", "*.mid *.midi"), ("All files", "*.*")])
+        if path:
+            MidiImportDialog(self, path)
+
+    def import_latest_midi(self):
+        """Import the newest MIDI file in the Downloads folder."""
+        downloads = Path.home() / "Downloads"
+        try:
+            found = [p for p in downloads.iterdir() if p.suffix.lower() in (".mid", ".midi") and p.is_file()]
+        except OSError:
+            found = []
+        if not found:
+            self.status("No MIDI files found in your Downloads folder.", "warn")
+            return
+        self.import_midi(str(max(found, key=lambda p: p.stat().st_mtime)))
+
+    def finish_import(self, files, result):
+        self.refresh_library()
+        n = len(files)
+        self.set_players(n)
+        for idx, path in enumerate(files):
+            self.load_song_file(path, idx)
+        text = result.summary()
+        dropped = result.stats["dropped"]
+        if dropped and result.style == "balanced":
+            text += " More options has a longer allowed shift."
+        miss = "".join(self._missing_text(t) for t in self.tracks[:n])
+        self.status(text + miss, "warn" if (dropped or miss) else "ok")
+
+    # ---------- game windows ----------
+    def _wanted_rects(self):
+        """Where each player's window should be: its remembered spot, else the spot its map was made at."""
+        slots, wanted = self.settings["slots"], []
+        for i in range(self.n_tracks()):
+            r = tuple(slots[i]) if i < len(slots) and len(slots[i]) == 4 else None
+            nm = self.tracks[i].notemap
+            if r is None and nm is not None and nm.relative and nm.window:
+                w = nm.window
+                r = (int(w["left"]), int(w["top"]), int(w["width"]), int(w["height"]))
+            wanted.append(r)
+        return wanted
+
+    def arrange_windows(self):
+        """Move and resize the Growtopia windows into place: left-most window becomes Player 1, and so on."""
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback before arranging the windows.", "warn")
+            return
+        wins = sorted(list_game_windows(), key=lambda w: (w.left, w.top))
+        n = self.n_tracks()
+        if not wins:
+            self.status("No Growtopia windows found. Start the game first.", "warn")
+            return
+        plan = plan_layout(self._wanted_rects(), monitor_rects(self.root))
+        placed = sum(1 for i in range(min(n, len(wins))) if move_window(wins[i], plan[i]))
+        found = min(n, len(wins))
+        if found < n:
+            self.status(f"Found {len(wins)} game window(s) for {n} players. Placed {placed}.", "warn")
+        elif placed < found:
+            self.status(f"Placed {placed} of {found} windows. The rest would not move.", "warn")
+        else:
+            self.status("Game windows are in place." if found > 1 else "Game window is in place.", "ok")
+        self.refresh_window_status()
+
+    def remember_positions(self):
+        """Save where the game windows are now (left-most = Player 1) so Arrange windows can restore it."""
+        wins = sorted(list_game_windows(), key=lambda w: (w.left, w.top))[: self.n_tracks()]
+        if not wins:
+            self.status("No Growtopia windows found.", "warn")
+            return
+        slots = [list(s) for s in self.settings["slots"]] + [[], [], []]
+        for i, w in enumerate(wins):
+            slots[i] = list(win_rect(w))
+        self.settings["slots"] = slots[:3]
+        self.settings.save()
+        self.status(f"Remembered where {len(wins)} game window(s) are. Arrange windows puts them back.", "ok")
+
+    # ---------- keyboard ----------
+    def _bind_keys(self):
+        self.root.bind("<Control-f>", lambda e: self.library.focus_search())
+
+    # ---------- playback commands ----------
+    def cmd_start(self):
+        eng = self.engine
+        if eng.state == Engine.PAUSED:
+            eng.toggle_pause()
+            return
+        if eng.state != Engine.IDLE:
+            return
+        err, warns = eng.preflight()
+        if err:
+            self.status(err, "error")
+            return
+        eng.loop = self.loop_var.get()
+        eng.start()
+        self.status("Playing. " + " ".join(warns), "warn" if warns else "ok")
+
+    def cmd_pause(self):
+        self.engine.toggle_pause()
+
+    def cmd_stop(self):
+        self.engine.stop()
+
+    def cmd_speed(self, steps):
+        self.set_tempo(self.tempo + steps * TEMPO_STEP)
+
+    def _on_loop(self):
+        self.engine.loop = self.loop_var.get()
+        self.settings["loop"] = self.loop_var.get()
+        self.settings.save()
+
+    def _on_topmost(self):
+        self.root.attributes("-topmost", self.topmost_var.get())
+        self.settings["topmost"] = self.topmost_var.get()
+        self.settings.save()
+
+    def _on_fixsize(self):
+        self.engine.fix_size = self.fixsize_var.get()
+        self.settings["fix_size"] = self.engine.fix_size
+        self.settings.save()
+
+    def _on_hotkeys_toggle(self):
+        self.hotkeys_on = self.hotkeys_var.get()
+        self.settings["hotkeys"] = self.hotkeys_on
+        self.settings.save()
+        if self.hotkeys_on:
+            self.status("Hotkeys on. 9 start, 8 pause, 0 stop, - slower, = faster.", "ok")
+        else:
+            self.status("Hotkeys off. 9, 8, 0, - and = do nothing, so you can type freely. F10 still stops a song.", "warn")
+
+    # ---------- speed ----------
+    def _on_knob(self, value):
+        self.tempo = snap_tempo(value)
+        self.engine.tempo = self.tempo                   # applies instantly, playback stays smooth
+        self.settings["tempo"] = float(self.tempo)
+
+    def set_tempo(self, value):
+        self.tempo = snap_tempo(float(value))
+        self.knob.set(self.tempo)
+        self.engine.tempo = self.tempo
+        self.settings["tempo"] = float(self.tempo)
+
+    # ---------- seeking ----------
+    def _on_seek_release(self, _e):
+        self._seeking = False
+        if self.engine.duration > 0:
+            self.engine.seek(self.progress_var.get())
+
+    # ---------- hotkeys ----------
+    PANIC_KEY = "f10"
+
+    def setup_hotkeys(self):
+        if keyboard is None:
+            self.status("Hotkeys are off because the 'keyboard' package is missing. The buttons still work.", "warn")
+            return
+
+        def put(cmd, always=False):
+            return lambda: self.cmd_q.put(cmd) if (always or self.hotkeys_on) else None
+        try:
+            for key, cmd in (("9", "start"), ("8", "pause"), ("0", "stop"), ("-", "slower"), ("=", "faster")):
+                keyboard.add_hotkey(key, put(cmd))
+            keyboard.add_hotkey(self.PANIC_KEY, put("stop", always=True))     # works even with hotkeys switched off
+        except Exception as e:
+            self.status(f"Hotkeys could not be set up ({e}). The buttons still work.", "warn")
+
+    def _drain_commands(self):
+        try:
+            while True:
+                cmd = self.cmd_q.get_nowait()
+                {"start": self.cmd_start, "pause": self.cmd_pause, "stop": self.cmd_stop,
+                 "slower": lambda: self.cmd_speed(-1), "faster": lambda: self.cmd_speed(1)}[cmd]()
+        except queue.Empty:
+            pass
+
+    # ---------- window status ----------
+    def refresh_window_status(self):
+        if self.engine.state != Engine.IDLE:
+            return
+        used = set()
+        for i in range(self.n_tracks()):
+            tr, box = self.tracks[i], self.boxes[i]
+            if tr.notemap is None and not (tr.song and not tr.song.needs_map):
+                box.set_window_status(None)
+                continue
+            info = locate_window(tr, used, restore=False)
+            if info["window"] is not None:
+                used.add(_win_id(info["window"]))
+            box.set_window_status(info)
+
+    # ---------- main loop (Tk thread only) ----------
+    def _update_controls(self, state):
+        idle = state == Engine.IDLE
+        self.btn_start.set_enabled(idle, "success")
+        self.btn_stop.set_enabled(not idle, "secondary")
+        self.btn_pause.config(text="Resume" if state == Engine.PAUSED else "Pause")
+        self.btn_pause.set_enabled(not idle, "success" if state == Engine.PAUSED else "warn")
+
+    def _on_state_change(self, old, new):
+        self._update_controls(new)
+        if new == Engine.IDLE and old != Engine.IDLE:
+            reason = self.engine.end_reason
+            if reason == "finished":
+                self.status("Finished.", "info")
+            elif reason == "failsafe":
+                self.status("Emergency stop: the mouse reached the screen corner.", "warn")
+            elif reason.startswith("error"):
+                self.status(f"Playback stopped. {reason[7:]}", "error")
+            else:
+                self.status("Stopped.", "info")
+            self.progress_var.set(0)
+            self.lbl_time.config(text="00:00")
+        elif new == Engine.PAUSED:
+            self.status("Paused.", "info")
+        elif new == Engine.PLAYING and old == Engine.PAUSED:
+            self.status("Playing.", "ok")
+
+    def _tick(self):
+        if self._rebuilding:                                  # the window is being rebuilt (theme change)
+            self._tick_id = self.root.after(33, self._tick)
+            return
+        try:
+            self._drain_commands()
+            try:
+                while True:
+                    level, text = self.engine.messages.get_nowait()
+                    self.status(text, level)
+            except queue.Empty:
+                pass
+            eng = self.engine
+            state, pos = eng.state, eng.pos
+            if state != self._last_state:
+                self._on_state_change(self._last_state, state)
+                self._last_state = state
+            shown = self.progress_var.get() if self._seeking else pos
+            if not self._seeking:
+                self.progress_var.set(pos)
+            self.lbl_time.config(text=fmt_time(shown))
+            key = (round(shown, 3), self.n_tracks())
+            if key != self._last_piano:
+                self._last_piano = key
+                self.piano.render(shown)
+            for box in self.boxes[: self.n_tracks()]:
+                box.tick(shown)
+            now = time.monotonic()
+            if self.root.winfo_reqheight() > self.root.winfo_height() + 2:       # content grew: never clip it
+                self.fit_height()
+            if state == Engine.IDLE and now - self._last_window_check > 3.0:
+                self._last_window_check = now
+                self.refresh_window_status()
+        except tk.TclError:
+            return
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        self._tick_id = self.root.after(33, self._tick)
+
+    # ---------- closing ----------
+    def on_close(self):
+        try:
+            self.root.after_cancel(self._tick_id)
+        except Exception:
+            pass
+        try:
+            self.engine.stop()
+        except Exception:
+            pass
+        if keyboard is not None:
+            try:
+                keyboard.unhook_all_hotkeys()
+            except Exception:
+                pass
+        try:
+            self.settings["geometry"] = self.root.geometry()
+            self.settings.save()
+        except Exception:
+            pass
+        end_high_res_timer()
+        self.root.destroy()
+
+
+# ---------------------------
+# 16. ENTRY POINT
+# ---------------------------
+
+def main():
+    root = tk.Tk()
+    begin_high_res_timer()
+    App(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
