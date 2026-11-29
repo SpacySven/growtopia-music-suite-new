@@ -3506,7 +3506,7 @@ class App:
         if missing:
             messagebox.showerror(
                 "Instance launcher files missing",
-                "Place these files beside the Music Suite, then try again:\\n\\n" + "\\n".join(missing),
+                "Place these files beside the Music Suite, then try again:\n\n" + "\n".join(missing),
                 parent=self.root,
             )
             return
