@@ -131,6 +131,20 @@ Under **More options** in the import window:
 
 If Balanced still leaves out notes, try one more player.
 
+## Launching Growtopia instances
+
+The launcher can open **2, 3, or 4** game windows while keeping the Music Suite able to control them.
+
+1. Download Microsoft's Sysinternals **Handle** and place `handle64.exe` next to the launcher files.
+2. Double-click `Launch-Growtopia-Instances.bat`.
+3. Choose **2**, **3**, or **4** when prompted, then approve the administrator prompt.
+
+The launcher uses elevated access to manage Growtopia's mutex handles, but starts the game windows with your normal desktop access. This lets the Music Suite send clicks and arrange the windows without running the Music Suite as administrator.
+
+The Music Suite currently supports up to **3 players**. A fourth game window can be opened for other uses, but the Suite does not control a fourth player yet.
+
+---
+
 ## Two or three players
 
 You need a monitor for each game window (or windows small enough to sit side by side). How to open more than one instance: https://www.youtube.com/watch?v=BBbG8HEWICY
