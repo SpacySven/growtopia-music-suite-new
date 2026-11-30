@@ -93,7 +93,7 @@ THEME = {
     "VIS_RECEPTOR": "#ffffff",
     "VIS_GLOW": "#ffcc00",
 }
-PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84")       # player 1 red, player 2 blue, player 3 green
+PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b")  # player 4 yellow
 
 # colours you can pick for the program's accent (buttons, sliders, highlights)
 THEME_PRESETS = (
@@ -276,14 +276,14 @@ class Settings:
         "topmost": False,
         "players": 1,
         "hotkeys": True,
-        "last_song": ["", "", ""],
-        "last_map": ["", "", ""],
+        "last_song": ["", "", "", ""],
+        "last_map": ["", "", "", ""],
         "geometry": "",
-        "filter": 0,                       # song list: 0 = all, 1/2/3 = that many players
-        "grid_tile": 0.0,
-        "grid_vertical": False,
+        "filter": 0,                       # song list: 0 = all, 1-4 = that many players
+        "grid_tile": 32.0,
+        "grid_vertical": True,
         "grid_reverse": False,
-        "grid_lanes": "natural,sharp,flat",
+        "grid_lanes": "flat,natural,sharp",
         "midi_players": 1,
         "midi_style": "balanced",
         "midi_gap_single": 0.12,
@@ -297,6 +297,8 @@ class Settings:
         "accent": "#9b30ff",               # theme colour
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
+        "favorites": [],                  # favorite song/map paths
+        "favorites_only": False,           # show only starred songs and maps
     }
 
     def __init__(self, path=None):
@@ -312,7 +314,7 @@ class Settings:
         if not isinstance(raw, dict):
             return
         # settings from older versions: "players" was a word, or only a dual on/off flag
-        words = {"single": 1, "dual": 2, "trio": 3}
+        words = {"single": 1, "dual": 2, "trio": 3, "quad": 4}
         if isinstance(raw.get("players"), str):
             raw["players"] = words.get(raw["players"], 1)
         elif "players" not in raw and raw.get("dual") is True:
@@ -321,12 +323,12 @@ class Settings:
             if k in raw and type(raw[k]) is type(default):
                 self.data[k] = raw[k]
         for key in ("last_song", "last_map"):
-            vals = [v if isinstance(v, str) else "" for v in list(self.data.get(key, []))[:3]]
-            self.data[key] = vals + [""] * (3 - len(vals))
-        if self.data["players"] not in (1, 2, 3):
+            vals = [v if isinstance(v, str) else "" for v in list(self.data.get(key, []))[:4]]
+            self.data[key] = vals + [""] * (4 - len(vals))
+        if self.data["players"] not in (1, 2, 3, 4):
             self.data["players"] = 1
         clean = []
-        for r in self.data.get("slots", [])[:3]:
+        for r in self.data.get("slots", [])[:4]:
             try:
                 clean.append([int(v) for v in r][:4] if len(r) >= 4 else [])
             except (TypeError, ValueError):
@@ -538,7 +540,7 @@ def scan_library(roots, max_files=1500, max_bytes=3_000_000, max_depth=3):
     return songs, maps
 
 
-PLAYER_SUFFIX = re.compile(r"^(?P<base>.+)_player(?P<n>[123])$", re.IGNORECASE)
+PLAYER_SUFFIX = re.compile(r"^(?P<base>.+)_player(?P<n>[1234])$", re.IGNORECASE)
 
 
 # ---------------------------
@@ -646,7 +648,7 @@ DEFAULT_WINDOW = (1280, 720)
 
 
 def monitor_rects(root=None):
-    """Every screen as (left, top, width, height), the primary one first."""
+    """Every screen as (left, top, width, height), the primary one first, in physical pixels."""
     rects = []
     if IS_WINDOWS:
         try:
@@ -703,15 +705,15 @@ def plan_layout(wanted, monitors):
 
 
 def move_window(w, rect):
-    """Put a game window at (left, top, width, height). Returns True when it ended up there."""
+    """Restore maximized/minimized game windows before applying a normal size and position."""
     l, t, ww, hh = rect
     try:
-        if w.isMinimized:
+        if getattr(w, "isMinimized", False) or getattr(w, "isMaximized", False):
             w.restore()
-            time.sleep(0.2)
+            time.sleep(0.35)
         w.resizeTo(int(ww), int(hh))
         w.moveTo(int(l), int(t))
-        time.sleep(0.1)
+        time.sleep(0.2)
         cl, ct, cw, ch = win_rect(w)
         return abs(cl - l) <= 12 and abs(ct - t) <= 12 and abs(cw - ww) <= 4 and abs(ch - hh) <= 4
     except Exception:
@@ -931,8 +933,8 @@ def _arrange_sequential(groups, players, stagger=0.035):
 def convert_midi(path, players=1, style="balanced", min_gap=None, ignore_drums=True, time_scale=1.0, max_delay=0.045,
                  stretch=1.5):
     """Turn a MIDI file into one note list per player (JSON-ready dicts)."""
-    if players not in (1, 2, 3):
-        raise ValueError("Players must be 1, 2 or 3.")
+    if players not in (1, 2, 3, 4):
+        raise ValueError("Players must be 1, 2, 3 or 4.")
     if style not in MIDI_STYLES:
         raise ValueError("Unknown style.")
     if style == "sequential" and players == 1:
@@ -1553,7 +1555,7 @@ class PianoView(tk.Canvas):
         super().__init__(parent, width=420, height=height, bg=THEME["VIS_BG"], highlightthickness=1,
                          highlightbackground=THEME["BORDER"], cursor="sb_v_double_arrow")
         self.players = 1
-        self.data = [([], []) for _ in range(3)]          # per player: sorted times, key slots
+        self.data = [([], []) for _ in range(4)]          # per player: sorted times, key slots
         self.colw, self.fall_h, self.key_h, self.black_h, self.note_h, self.pps = 30.0, 80, 46, 28, 8, 55.0
         self._size, self._pos = (0, 0), 0.0
         self.white_ids, self.white_shade, self.black_ids = [], [], {}
@@ -1583,12 +1585,12 @@ class PianoView(tk.Canvas):
 
     # ---- data ----
     def set_players(self, n):
-        self.players = max(1, min(3, n))
+        self.players = max(1, min(4, n))
         self._build()
 
     def set_tracks(self, tracks):
         self.data = []
-        for p in range(3):
+        for p in range(4):
             times, slots = [], []
             tr = tracks[p] if p < len(tracks) else None
             if tr is not None and tr.song:
@@ -2041,21 +2043,21 @@ class Calibrator(tk.Toplevel):
                     fg=THEME["MUTED"]).pack(fill="x")
         r = self._row(f)
         tk.Label(r, text="Tile size", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
-        self.tile_var = tk.DoubleVar(value=24)
+        self.tile_var = tk.DoubleVar(value=32)
         ttk.Scale(r, from_=8, to=90, orient="horizontal", variable=self.tile_var,
                   command=self._on_tile_scale).pack(side="left", fill="x", expand=True, padx=(0, 10))
-        self.lbl_tile = tk.Label(r, text="24 px", bg=THEME["CARD"], fg=self.accent, font=FONT_BOLD, width=6)
+        self.lbl_tile = tk.Label(r, text=f"{int(self.tile_var.get())} px", bg=THEME["CARD"], fg=self.accent, font=FONT_BOLD, width=6)
         self.lbl_tile.pack(side="left")
         r = self._row(f, (6, 0))
         tk.Label(r, text="Notes run", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
-        self.dir_var = tk.StringVar(value="down" if s["grid_vertical"] else "across")
+        self.dir_var = tk.StringVar(value="down")
         Segmented(r, (("Across", "across"), ("Down", "down")), self.dir_var, self._on_flags, self.accent).pack(side="left")
-        self.rev_var = tk.BooleanVar(value=bool(s["grid_reverse"]))
+        self.rev_var = tk.BooleanVar(value=False)
         self._check(r, "Reverse", self.rev_var, self._on_flags).pack(side="left", padx=14)
         r = self._row(f, (6, 0))
         tk.Label(r, text="Lanes", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT, width=9, anchor="w").pack(side="left")
-        saved = tuple(k for k in str(s["grid_lanes"]).split(",") if k in LANE_NAMES)
-        order = saved if sorted(saved) == sorted(LANE_NAMES) else self.LANE_ORDERS[0]
+        saved = ("flat", "natural", "sharp")
+        order = saved if sorted(saved) == sorted(LANE_NAMES) else ("flat", "natural", "sharp")
         self.lane_var = tk.StringVar(value=self._lane_label(order))
         box = ttk.Combobox(r, textvariable=self.lane_var, state="readonly", width=24,
                            values=[self._lane_label(o) for o in self.LANE_ORDERS])
@@ -2346,7 +2348,7 @@ class Calibrator(tk.Toplevel):
                         break
                     if name in notes:
                         do_click(*notes[name])
-                        time.sleep(0.16)
+                        time.sleep(0.30)
             except Exception as e:
                 self.q.put(("msg", "Emergency stop." if is_failsafe(e) else f"Test failed: {e}"))
             finally:
@@ -2505,10 +2507,17 @@ class LibraryPanel(tk.Frame):
         self.search = tk.StringVar()
         self.filter_var = tk.IntVar(value=int(app.settings["filter"]))
         self.style_var = tk.StringVar(value=app.settings["style_filter"])
+        self.favorites_only = tk.BooleanVar(value=bool(app.settings["favorites_only"]))
 
         head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
         tk.Label(head, text="Songs", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
-        Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3)), self.filter_var, self._on_filter, padx=8).pack(side="right")
+        self.favorite_filter = tk.Checkbutton(head, text="★", variable=self.favorites_only, command=self._on_favorites_filter,
+                                               bg=THEME["CARD"], fg=THEME["TEXT"], selectcolor=THEME["PANEL"],
+                                               activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                                               font=FONT_BOLD, highlightthickness=0, cursor="hand2")
+        self.favorite_filter.pack(side="right", padx=(6, 0))
+        Tooltip(self.favorite_filter, ("Favorites only", "Show only songs and maps marked as favorites."))
+        Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)), self.filter_var, self._on_filter, padx=8).pack(side="right")
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(0, 6))
         Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
                   self.style_var, self._on_filter, padx=6).pack(side="left")
@@ -2601,6 +2610,12 @@ class LibraryPanel(tk.Frame):
         self.tree.focus_set()
         self._fill()
 
+    def _on_favorites_filter(self):
+        self.app.settings["favorites_only"] = bool(self.favorites_only.get())
+        self.app.settings.save()
+        self._fill(force=True)
+        self._fill_maps()
+
     def _on_filter(self):
         self.app.settings["filter"] = int(self.filter_var.get())
         self.app.settings["style_filter"] = self.style_var.get()
@@ -2621,7 +2636,8 @@ class LibraryPanel(tk.Frame):
     def _fill(self, force=False):
         q = "" if self._placeholder else self.search.get().strip().lower()
         want, style, order = int(self.filter_var.get()), self.style_var.get(), self.sort_var.get()
-        sig = (q, want, style, order, id(self.songs))
+        fav_only = self.favorites_only.get()
+        sig = (q, want, style, order, fav_only, id(self.songs))
         if sig == self._sig and not force:                 # nothing changed: keep rows and selection as they are
             return
         self._sig = sig
@@ -2630,18 +2646,18 @@ class LibraryPanel(tk.Frame):
         self.items = {}
         self.tree.delete(*self.tree.get_children())
         shown = [(n, s) for n, s in enumerate(self.songs)
-                 if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style))]
+                 if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style) or (fav_only and not self._is_favorite(s)))]
         shown.sort(key=lambda ns: SORT_KEYS[order](ns[1]))
         for n, s in shown:
             iid = f"s{n}"
             self.items[iid] = s
-            self.tree.insert("", "end", iid=iid, values=(s.name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
+            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + s.name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
             if s is keep:
                 self.tree.selection_set(iid)
         if not self.songs:
             self.lbl_empty.config(text="No songs yet. Import a MIDI file, or put song .json files in the library folder.")
         elif not self.items:
-            self.lbl_empty.config(text="Nothing matches." if (q or want or style) else "")
+            self.lbl_empty.config(text="Nothing matches." if (q or want or style or fav_only) else "")
         else:
             self.lbl_empty.config(text="")
 
@@ -2649,9 +2665,11 @@ class LibraryPanel(tk.Frame):
         self.map_items = {}
         self.map_tree.delete(*self.map_tree.get_children())
         for n, e in enumerate(self.maps):
+            if self.favorites_only.get() and not self._is_favorite(e):
+                continue
             iid = f"m{n}"
             self.map_items[iid] = e
-            self.map_tree.insert("", "end", iid=iid, values=(e.name, "follows window" if e.info else "fixed position"))
+            self.map_tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(e) else "") + e.name, "follows window" if e.info else "fixed position"))
 
     # ---- mouse and keys ----
     def _entry_at(self, tree, items, event=None):
@@ -2672,14 +2690,33 @@ class LibraryPanel(tk.Frame):
         if entry:
             action(entry)
 
+    def _favorite_key(self, entry):
+        return str(entry.path.resolve()).casefold()
+
+    def _is_favorite(self, entry):
+        return self._favorite_key(entry) in {str(p).casefold() for p in self.app.settings["favorites"]}
+
+    def _toggle_favorite(self, entry):
+        key = self._favorite_key(entry)
+        favorites = {str(p).casefold(): str(p) for p in self.app.settings["favorites"]}
+        if key in favorites:
+            del favorites[key]
+        else:
+            favorites[key] = str(entry.path.resolve())
+        self.app.settings["favorites"] = sorted(favorites.values(), key=str.casefold)
+        self.app.settings.save()
+        self._fill(force=True)
+        self._fill_maps()
+
     def _popup_song(self, event):
         entry = self._entry_at(self.tree, self.items, event)
         if not entry:
             return
         m = self.menu
         m.delete(0, "end")
-        for i in range(3):
+        for i in range(4):
             m.add_command(label=f"Load into Player {i + 1}", command=lambda i=i: self.app.open_entry(entry, i))
+        m.add_command(label=("★ Remove favorite" if self._is_favorite(entry) else "☆ Add to favorites"), command=lambda: self._toggle_favorite(entry))
         m.add_separator()
         sub = tk.Menu(m, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"], activebackground=THEME["ACCENT"],
                       activeforeground="#ffffff", font=FONT, bd=0)
@@ -2696,8 +2733,10 @@ class LibraryPanel(tk.Frame):
             return
         m = self.menu
         m.delete(0, "end")
+        m.add_command(label=("★ Remove favorite" if self._is_favorite(entry) else "☆ Add to favorites"), command=lambda: self._toggle_favorite(entry))
+        m.add_separator()
         m.add_command(label="Use for all players", command=lambda: self.app.load_map_entry(entry))
-        for i in range(3):
+        for i in range(4):
             m.add_command(label=f"Load into Player {i + 1}", command=lambda i=i: self.app.load_map_entry(entry, i))
         m.add_separator()
         m.add_command(label="Show in folder", command=lambda: open_in_explorer(entry.path))
@@ -2816,7 +2855,7 @@ class MidiImportDialog(tk.Toplevel):
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(14, 0))
         tk.Label(row, text="Players", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=7, anchor="w").pack(side="left")
-        Segmented(row, (("1", 1), ("2", 2), ("3", 3)), self.players, self._players_changed, padx=14,
+        Segmented(row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, self._players_changed, padx=14,
                   font=FONT).pack(side="left")
 
         tk.Label(self, text="Style", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(anchor="w", padx=18, pady=(14, 2))
@@ -2935,7 +2974,7 @@ class App:
             pass
 
         self.engine = Engine()
-        self.tracks = [Track(0), Track(1), Track(2)]
+        self.tracks = [Track(i) for i in range(4)]
         self.cmd_q = queue.Queue()
         self.players = tk.IntVar(value=int(self.settings["players"]))
         self.loop_var = tk.BooleanVar(value=bool(self.settings["loop"]))
@@ -3054,8 +3093,10 @@ class App:
         self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
         self.instances_btn.pack(side="right", padx=(0, 12))
         Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
+        self.remember_btn = make_button(header, "Save positions", self.remember_positions, "secondary", font=FONT_SMALL)
+        self.remember_btn.pack(side="right", padx=(0, 8))
         make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
-        Segmented(header, (("1", 1), ("2", 2), ("3", 3)), self.players, lambda: self.set_players(self.players.get()),
+        Segmented(header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, lambda: self.set_players(self.players.get()),
                   padx=14, font=FONT).pack(side="right", padx=(0, 12))
         tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
         self.hotkey_switch = ToggleSwitch(header, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
@@ -3231,13 +3272,13 @@ class App:
         return int(self.players.get())
 
     def set_players(self, n, save=True):
-        n = n if n in (1, 2, 3) else 1
+        n = n if n in (1, 2, 3, 4) else 1
         self.engine.stop()
         self.players.set(n)
         self.engine.tracks = self.tracks[:n]
         for box in self.boxes:
             box.grid_forget()
-        for i in range(3):
+        for i in range(4):
             self.boxes_frame.columnconfigure(i, weight=1 if i < n else 0, uniform="pb" if i < n else "")
         for i, box in enumerate(self.boxes[:n]):
             box.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 8, 0))
@@ -3369,14 +3410,14 @@ class App:
                     m = PLAYER_SUFFIX.match(item[0].stem)
                     if m:
                         by_n[int(m.group("n")) - 1] = item
-                plan = list(by_n.items()) if by_n else list(enumerate(songs[:3]))
+                plan = list(by_n.items()) if by_n else list(enumerate(songs[:4]))
             need = max(i for i, _ in plan) + 1
             if need > self.n_tracks() or (target is None and need < self.n_tracks()):
                 self.set_players(max(need, 1))
             for idx, (p, obj) in plan:
                 self.apply_song(idx, p, obj)
         if maps:
-            plan = [(target, maps[0])] if target is not None else list(enumerate(maps[:3]))
+            plan = [(target, maps[0])] if target is not None else list(enumerate(maps[:4]))
             need = max(i for i, _ in plan) + 1
             if need > self.n_tracks():
                 self.set_players(need)
@@ -3451,7 +3492,7 @@ class App:
             self.smart_load(list(paths), target)
 
     def restore_session(self):
-        for i in (0, 1, 2):
+        for i in range(4):
             sp, mp = self.settings["last_song"][i], self.settings["last_map"][i]
             if mp and Path(mp).is_file():
                 self.load_map_file(mp, i, quiet=True)
@@ -3600,7 +3641,11 @@ class App:
         return wanted
 
     def arrange_windows(self):
-        """Move and resize the Growtopia windows into place: left-most window becomes Player 1, and so on."""
+        """Arrange game windows at their remembered positions and sizes."""
+        self._arrange_windows_with_size()
+
+    def _arrange_windows_with_size(self):
+        """Place windows at their remembered positions or tiled positions, with an optional client size."""
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback before arranging the windows.", "warn")
             return
@@ -3609,7 +3654,8 @@ class App:
         if not wins:
             self.status("No Growtopia windows found. Start the game first.", "warn")
             return
-        plan = plan_layout(self._wanted_rects(), monitor_rects(self.root))
+        wanted = self._wanted_rects()
+        plan = plan_layout(wanted, monitor_rects(self.root))
         placed = sum(1 for i in range(min(n, len(wins))) if move_window(wins[i], plan[i]))
         found = min(n, len(wins))
         if found < n:
@@ -3629,7 +3675,7 @@ class App:
         slots = [list(s) for s in self.settings["slots"]] + [[], [], []]
         for i, w in enumerate(wins):
             slots[i] = list(win_rect(w))
-        self.settings["slots"] = slots[:3]
+        self.settings["slots"] = slots[:4]
         self.settings.save()
         self.status(f"Remembered where {len(wins)} game window(s) are. Arrange windows puts them back.", "ok")
 
@@ -3713,10 +3759,19 @@ class App:
             return
 
         def put(cmd, always=False):
-            return lambda: self.cmd_q.put(cmd) if (always or self.hotkeys_on) else None
+            def callback():
+                if not always and not self.hotkeys_on:
+                    return
+                calibrator = self.calibrator
+                if calibrator is not None and calibrator.page in ("grid", "review") and cmd in ("start", "stop"):
+                    action = calibrator._test_play if cmd == "start" else calibrator._stop_test
+                    self.root.after(0, action)
+                else:
+                    self.cmd_q.put(cmd)
+            return callback
         try:
             for key, cmd in (("9", "start"), ("8", "pause"), ("0", "stop"), ("-", "slower"), ("=", "faster")):
-                keyboard.add_hotkey(key, put(cmd))
+                keyboard.add_hotkey(key, put(cmd), suppress=False, trigger_on_release=False)
             keyboard.add_hotkey(self.PANIC_KEY, put("stop", always=True))     # works even with hotkeys switched off
         except Exception as e:
             self.status(f"Hotkeys could not be set up ({e}). The buttons still work.", "warn")
