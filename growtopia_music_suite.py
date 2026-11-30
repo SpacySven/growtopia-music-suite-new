@@ -551,7 +551,46 @@ def _win_id(w):
     return getattr(w, "_hWnd", id(w))
 
 
+def _dpi_aware_context():
+    """Temporarily make Win32 geometry calls use physical screen pixels."""
+    if not IS_WINDOWS:
+        return None, None
+    user32 = ctypes.windll.user32
+    setter = getattr(user32, "SetThreadDpiAwarenessContext", None)
+    if setter is None:
+        return None, None
+    try:
+        setter.argtypes = [ctypes.c_void_p]
+        setter.restype = ctypes.c_void_p
+        previous = setter(ctypes.c_void_p(-4))       # PER_MONITOR_AWARE_V2
+        return setter, previous
+    except Exception:
+        return None, None
+
+
+def _restore_dpi_context(context):
+    setter, previous = context
+    if setter is not None and previous:
+        try:
+            setter(previous)
+        except Exception:
+            pass
+
+
 def win_rect(w):
+    if IS_WINDOWS:
+        context = _dpi_aware_context()
+        try:
+            class RECT(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                            ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+            rect = RECT()
+            if ctypes.windll.user32.GetWindowRect(_win_id(w), ctypes.byref(rect)):
+                return (int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top))
+        except Exception:
+            pass
+        finally:
+            _restore_dpi_context(context)
     return (int(w.left), int(w.top), int(w.width), int(w.height))
 
 
@@ -648,7 +687,8 @@ DEFAULT_WINDOW = (1280, 720)
 
 
 def monitor_rects(root=None):
-    """Every screen as (left, top, width, height), the primary one first."""
+    """Every screen as (left, top, width, height), the primary one first, in physical pixels."""
+    context = _dpi_aware_context()
     rects = []
     if IS_WINDOWS:
         try:
@@ -666,6 +706,7 @@ def monitor_rects(root=None):
     if not rects and root is not None:
         rects = [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
     rects.sort(key=lambda r: (r[0] != 0 or r[1] != 0, r[0], r[1]))        # primary (0, 0) first
+    _restore_dpi_context(context)
     return rects or [(0, 0, 1920, 1080)]
 
 
@@ -705,19 +746,25 @@ def plan_layout(wanted, monitors, default_size=None):
 
 
 def move_window(w, rect):
-    """Restore maximized/minimized game windows before applying a normal window size and position."""
-    l, t, ww, hh = rect
+    """Restore maximized/minimized game windows and set physical pixel bounds."""
+    l, t, ww, hh = (int(v) for v in rect)
+    context = _dpi_aware_context()
     try:
-        if getattr(w, "isMinimized", False) or getattr(w, "isMaximized", False):
-            w.restore()
-            time.sleep(0.35)                       # let Growtopia leave its maximized state first
-        w.resizeTo(int(ww), int(hh))
-        w.moveTo(int(l), int(t))
+        user32 = ctypes.windll.user32
+        hwnd = _win_id(w)
+        if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
+            user32.ShowWindow(hwnd, 9)               # SW_RESTORE
+            time.sleep(0.35)
+        flags = 0x0004 | 0x0010 | 0x0200          # no z-order, activation, or owner-z-order change
+        if not user32.SetWindowPos(hwnd, None, l, t, ww, hh, flags):
+            return False
         time.sleep(0.2)
         cl, ct, cw, ch = win_rect(w)
         return abs(cl - l) <= 12 and abs(ct - t) <= 12 and abs(cw - ww) <= 4 and abs(ch - hh) <= 4
     except Exception:
         return False
+    finally:
+        _restore_dpi_context(context)
 
 
 # ---------------------------
