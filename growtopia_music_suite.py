@@ -298,6 +298,7 @@ class Settings:
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
+        "favorites_only": False,           # show only starred songs and maps
     }
 
     def __init__(self, path=None):
@@ -668,7 +669,7 @@ def monitor_rects(root=None):
     return rects or [(0, 0, 1920, 1080)]
 
 
-def plan_layout(wanted, monitors):
+def plan_layout(wanted, monitors, default_size=None):
     """Where each player's game window should go.
     wanted[i] is the (left, top, width, height) remembered for that player, or None.
     Remembered spots that are different from each other are kept. Everyone else gets the top-left
@@ -681,7 +682,7 @@ def plan_layout(wanted, monitors):
         if r and all(abs(r[0] - s[0]) > 20 or abs(r[1] - s[1]) > 20 for s in seen):
             rects[i] = tuple(int(v) for v in r)
             seen.append(rects[i])
-    default = next((tuple(r[2:4]) for r in wanted if r), DEFAULT_WINDOW)
+    default = next((tuple(r[2:4]) for r in wanted if r), default_size or DEFAULT_WINDOW)
 
     def on_screen(m, r):
         ml, mt, mw, mh = mons[m]
@@ -2506,9 +2507,16 @@ class LibraryPanel(tk.Frame):
         self.search = tk.StringVar()
         self.filter_var = tk.IntVar(value=int(app.settings["filter"]))
         self.style_var = tk.StringVar(value=app.settings["style_filter"])
+        self.favorites_only = tk.BooleanVar(value=bool(app.settings["favorites_only"]))
 
         head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
         tk.Label(head, text="Songs", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
+        self.favorite_filter = tk.Checkbutton(head, text="★", variable=self.favorites_only, command=self._on_favorites_filter,
+                                               bg=THEME["CARD"], fg=THEME["TEXT"], selectcolor=THEME["PANEL"],
+                                               activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                                               font=FONT_BOLD, highlightthickness=0, cursor="hand2")
+        self.favorite_filter.pack(side="right", padx=(6, 0))
+        Tooltip(self.favorite_filter, ("Favorites only", "Show only songs and maps marked as favorites."))
         Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)), self.filter_var, self._on_filter, padx=8).pack(side="right")
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(0, 6))
         Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
@@ -2602,6 +2610,12 @@ class LibraryPanel(tk.Frame):
         self.tree.focus_set()
         self._fill()
 
+    def _on_favorites_filter(self):
+        self.app.settings["favorites_only"] = bool(self.favorites_only.get())
+        self.app.settings.save()
+        self._fill(force=True)
+        self._fill_maps()
+
     def _on_filter(self):
         self.app.settings["filter"] = int(self.filter_var.get())
         self.app.settings["style_filter"] = self.style_var.get()
@@ -2622,7 +2636,8 @@ class LibraryPanel(tk.Frame):
     def _fill(self, force=False):
         q = "" if self._placeholder else self.search.get().strip().lower()
         want, style, order = int(self.filter_var.get()), self.style_var.get(), self.sort_var.get()
-        sig = (q, want, style, order, id(self.songs))
+        fav_only = self.favorites_only.get()
+        sig = (q, want, style, order, fav_only, id(self.songs))
         if sig == self._sig and not force:                 # nothing changed: keep rows and selection as they are
             return
         self._sig = sig
@@ -2631,7 +2646,7 @@ class LibraryPanel(tk.Frame):
         self.items = {}
         self.tree.delete(*self.tree.get_children())
         shown = [(n, s) for n, s in enumerate(self.songs)
-                 if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style))]
+                 if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style) or (fav_only and not self._is_favorite(s)))]
         shown.sort(key=lambda ns: SORT_KEYS[order](ns[1]))
         for n, s in shown:
             iid = f"s{n}"
@@ -2642,7 +2657,7 @@ class LibraryPanel(tk.Frame):
         if not self.songs:
             self.lbl_empty.config(text="No songs yet. Import a MIDI file, or put song .json files in the library folder.")
         elif not self.items:
-            self.lbl_empty.config(text="Nothing matches." if (q or want or style) else "")
+            self.lbl_empty.config(text="Nothing matches." if (q or want or style or fav_only) else "")
         else:
             self.lbl_empty.config(text="")
 
@@ -2650,6 +2665,8 @@ class LibraryPanel(tk.Frame):
         self.map_items = {}
         self.map_tree.delete(*self.map_tree.get_children())
         for n, e in enumerate(self.maps):
+            if self.favorites_only.get() and not self._is_favorite(e):
+                continue
             iid = f"m{n}"
             self.map_items[iid] = e
             self.map_tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(e) else "") + e.name, "follows window" if e.info else "fixed position"))
@@ -3622,7 +3639,20 @@ class App:
         return wanted
 
     def arrange_windows(self):
-        """Move and resize the Growtopia windows into place: left-most window becomes Player 1, and so on."""
+        """Choose a window size, then arrange the Growtopia windows left-to-right by player."""
+        menu = tk.Menu(self.root, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"],
+                       activebackground=THEME["ACCENT"], activeforeground=contrast_text(THEME["ACCENT"]),
+                       font=FONT, bd=0)
+        menu.add_command(label="Default (map / current size)", command=lambda: self._arrange_windows_with_size(None))
+        menu.add_separator()
+        for label, size in (("Compact · 960 × 720", (960, 720)),
+                            ("Small · 800 × 600", (800, 600)),
+                            ("Extra small · 640 × 480", (640, 480))):
+            menu.add_command(label=label, command=lambda selected=size: self._arrange_windows_with_size(selected))
+        menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+
+    def _arrange_windows_with_size(self, size=None):
+        """Place windows at their remembered positions or tiled positions, with an optional client size."""
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback before arranging the windows.", "warn")
             return
@@ -3631,7 +3661,10 @@ class App:
         if not wins:
             self.status("No Growtopia windows found. Start the game first.", "warn")
             return
-        plan = plan_layout(self._wanted_rects(), monitor_rects(self.root))
+        wanted = self._wanted_rects()
+        if size is not None:
+            wanted = [None] * n
+        plan = plan_layout(wanted, monitor_rects(self.root), default_size=size)
         placed = sum(1 for i in range(min(n, len(wins))) if move_window(wins[i], plan[i]))
         found = min(n, len(wins))
         if found < n:
@@ -3747,7 +3780,7 @@ class App:
             return callback
         try:
             for key, cmd in (("9", "start"), ("8", "pause"), ("0", "stop"), ("-", "slower"), ("=", "faster")):
-                keyboard.add_hotkey(key, put(cmd))
+                keyboard.add_hotkey(key, put(cmd), suppress=False, trigger_on_release=False)
             keyboard.add_hotkey(self.PANIC_KEY, put("stop", always=True))     # works even with hotkeys switched off
         except Exception as e:
             self.status(f"Hotkeys could not be set up ({e}). The buttons still work.", "warn")
