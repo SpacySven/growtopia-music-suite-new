@@ -705,15 +705,15 @@ def plan_layout(wanted, monitors, default_size=None):
 
 
 def move_window(w, rect):
-    """Put a game window at (left, top, width, height). Returns True when it ended up there."""
+    """Restore maximized/minimized game windows before applying a normal window size and position."""
     l, t, ww, hh = rect
     try:
-        if w.isMinimized:
+        if getattr(w, "isMinimized", False) or getattr(w, "isMaximized", False):
             w.restore()
-            time.sleep(0.2)
+            time.sleep(0.35)                       # let Growtopia leave its maximized state first
         w.resizeTo(int(ww), int(hh))
         w.moveTo(int(l), int(t))
-        time.sleep(0.1)
+        time.sleep(0.2)
         cl, ct, cw, ch = win_rect(w)
         return abs(cl - l) <= 12 and abs(ct - t) <= 12 and abs(cw - ww) <= 4 and abs(ch - hh) <= 4
     except Exception:
