@@ -30,7 +30,7 @@ Open Growtopia in windowed mode, equip your keytar, and zoom out. In the Music S
 
 [GIF: creating a note map]
 
-Load a song from your library, or choose **Import MIDI**. MIDI imports support one to four players. Make sure each player has a note map, then press **Start**. Use **Arrange windows** to position the game windows. Its **Default** option uses saved/map sizes; compact presets arrange every active window at 960 × 720, 800 × 600, or 640 × 480. These change window size only, not display resolution.
+Load a song from your library, or choose **Import MIDI**. MIDI imports support one to four players. Make sure each player has a note map, then press **Start**. Use **Arrange windows** to restore saved positions and sizes, or **Save positions** to remember the current layout. **Narrow instances** offers width-only presets that keep each window at its current height and shrink it symmetrically around its center.
 
 [GIF: playing a song]
 
