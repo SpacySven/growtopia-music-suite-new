@@ -551,46 +551,7 @@ def _win_id(w):
     return getattr(w, "_hWnd", id(w))
 
 
-def _dpi_aware_context():
-    """Temporarily make Win32 geometry calls use physical screen pixels."""
-    if not IS_WINDOWS:
-        return None, None
-    user32 = ctypes.windll.user32
-    setter = getattr(user32, "SetThreadDpiAwarenessContext", None)
-    if setter is None:
-        return None, None
-    try:
-        setter.argtypes = [ctypes.c_void_p]
-        setter.restype = ctypes.c_void_p
-        previous = setter(ctypes.c_void_p(-4))       # PER_MONITOR_AWARE_V2
-        return setter, previous
-    except Exception:
-        return None, None
-
-
-def _restore_dpi_context(context):
-    setter, previous = context
-    if setter is not None and previous:
-        try:
-            setter(previous)
-        except Exception:
-            pass
-
-
 def win_rect(w):
-    if IS_WINDOWS:
-        context = _dpi_aware_context()
-        try:
-            class RECT(ctypes.Structure):
-                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
-                            ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-            rect = RECT()
-            if ctypes.windll.user32.GetWindowRect(_win_id(w), ctypes.byref(rect)):
-                return (int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top))
-        except Exception:
-            pass
-        finally:
-            _restore_dpi_context(context)
     return (int(w.left), int(w.top), int(w.width), int(w.height))
 
 
@@ -688,7 +649,6 @@ DEFAULT_WINDOW = (1280, 720)
 
 def monitor_rects(root=None):
     """Every screen as (left, top, width, height), the primary one first, in physical pixels."""
-    context = _dpi_aware_context()
     rects = []
     if IS_WINDOWS:
         try:
@@ -706,11 +666,10 @@ def monitor_rects(root=None):
     if not rects and root is not None:
         rects = [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
     rects.sort(key=lambda r: (r[0] != 0 or r[1] != 0, r[0], r[1]))        # primary (0, 0) first
-    _restore_dpi_context(context)
     return rects or [(0, 0, 1920, 1080)]
 
 
-def plan_layout(wanted, monitors, default_size=None):
+def plan_layout(wanted, monitors):
     """Where each player's game window should go.
     wanted[i] is the (left, top, width, height) remembered for that player, or None.
     Remembered spots that are different from each other are kept. Everyone else gets the top-left
@@ -723,7 +682,7 @@ def plan_layout(wanted, monitors, default_size=None):
         if r and all(abs(r[0] - s[0]) > 20 or abs(r[1] - s[1]) > 20 for s in seen):
             rects[i] = tuple(int(v) for v in r)
             seen.append(rects[i])
-    default = next((tuple(r[2:4]) for r in wanted if r), default_size or DEFAULT_WINDOW)
+    default = next((tuple(r[2:4]) for r in wanted if r), DEFAULT_WINDOW)
 
     def on_screen(m, r):
         ml, mt, mw, mh = mons[m]
@@ -746,25 +705,19 @@ def plan_layout(wanted, monitors, default_size=None):
 
 
 def move_window(w, rect):
-    """Restore maximized/minimized game windows and set physical pixel bounds."""
-    l, t, ww, hh = (int(v) for v in rect)
-    context = _dpi_aware_context()
+    """Restore maximized/minimized game windows before applying a normal size and position."""
+    l, t, ww, hh = rect
     try:
-        user32 = ctypes.windll.user32
-        hwnd = _win_id(w)
-        if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
-            user32.ShowWindow(hwnd, 9)               # SW_RESTORE
+        if getattr(w, "isMinimized", False) or getattr(w, "isMaximized", False):
+            w.restore()
             time.sleep(0.35)
-        flags = 0x0004 | 0x0010 | 0x0200          # no z-order, activation, or owner-z-order change
-        if not user32.SetWindowPos(hwnd, None, l, t, ww, hh, flags):
-            return False
+        w.resizeTo(int(ww), int(hh))
+        w.moveTo(int(l), int(t))
         time.sleep(0.2)
         cl, ct, cw, ch = win_rect(w)
         return abs(cl - l) <= 12 and abs(ct - t) <= 12 and abs(cw - ww) <= 4 and abs(ch - hh) <= 4
     except Exception:
         return False
-    finally:
-        _restore_dpi_context(context)
 
 
 # ---------------------------
@@ -3140,11 +3093,9 @@ class App:
         self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
         self.instances_btn.pack(side="right", padx=(0, 12))
         Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
-        self.narrow_btn = make_button(header, "Narrow instances", self.narrow_windows_menu, "secondary", font=FONT_SMALL)
-        self.narrow_btn.pack(side="right", padx=(0, 8))
         self.remember_btn = make_button(header, "Save positions", self.remember_positions, "secondary", font=FONT_SMALL)
         self.remember_btn.pack(side="right", padx=(0, 8))
-        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 8))
+        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
         Segmented(header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, lambda: self.set_players(self.players.get()),
                   padx=14, font=FONT).pack(side="right", padx=(0, 12))
         tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
@@ -3713,36 +3664,6 @@ class App:
             self.status(f"Placed {placed} of {found} windows. The rest would not move.", "warn")
         else:
             self.status("Game windows are in place." if found > 1 else "Game window is in place.", "ok")
-        self.refresh_window_status()
-
-    def narrow_windows_menu(self):
-        """Offer narrower game windows while preserving each window's height and center."""
-        menu = tk.Menu(self.root, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"],
-                       activebackground=THEME["ACCENT"], activeforeground=contrast_text(THEME["ACCENT"]),
-                       font=FONT, bd=0)
-        for width in (900, 800, 700):
-            menu.add_command(label=f"{width} px wide · keep height", command=lambda w=width: self.narrow_windows(w))
-        menu.add_separator()
-        menu.add_command(label="Restore 1024 px width", command=lambda: self.narrow_windows(1024))
-        menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
-
-    def narrow_windows(self, width):
-        if self.engine.state != Engine.IDLE:
-            self.status("Stop playback before resizing game windows.", "warn")
-            return
-        wins = sorted(list_game_windows(), key=lambda w: (w.left, w.top))
-        if not wins:
-            self.status("No Growtopia windows found. Start the game first.", "warn")
-            return
-        placed = 0
-        for w in wins:
-            left, top, current_width, height = win_rect(w)
-            center = left + current_width / 2
-            target_width = int(width)
-            rect = (round(center - target_width / 2), top, target_width, height)
-            placed += int(move_window(w, rect))
-        self.status(f"Narrowed {placed} of {len(wins)} windows to {width} px wide; window height is unchanged.",
-                    "ok" if placed == len(wins) else "warn")
         self.refresh_window_status()
 
     def remember_positions(self):
