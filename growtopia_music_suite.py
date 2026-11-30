@@ -3140,7 +3140,11 @@ class App:
         self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
         self.instances_btn.pack(side="right", padx=(0, 12))
         Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
-        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
+        self.narrow_btn = make_button(header, "Narrow instances", self.narrow_windows_menu, "secondary", font=FONT_SMALL)
+        self.narrow_btn.pack(side="right", padx=(0, 8))
+        self.remember_btn = make_button(header, "Save positions", self.remember_positions, "secondary", font=FONT_SMALL)
+        self.remember_btn.pack(side="right", padx=(0, 8))
+        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 8))
         Segmented(header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, lambda: self.set_players(self.players.get()),
                   padx=14, font=FONT).pack(side="right", padx=(0, 12))
         tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
@@ -3686,19 +3690,10 @@ class App:
         return wanted
 
     def arrange_windows(self):
-        """Choose a window size, then arrange the Growtopia windows left-to-right by player."""
-        menu = tk.Menu(self.root, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"],
-                       activebackground=THEME["ACCENT"], activeforeground=contrast_text(THEME["ACCENT"]),
-                       font=FONT, bd=0)
-        menu.add_command(label="Default (map / current size)", command=lambda: self._arrange_windows_with_size(None))
-        menu.add_separator()
-        for label, size in (("Compact · 960 × 720", (960, 720)),
-                            ("Small · 800 × 600", (800, 600)),
-                            ("Extra small · 640 × 480", (640, 480))):
-            menu.add_command(label=label, command=lambda selected=size: self._arrange_windows_with_size(selected))
-        menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+        """Arrange game windows at their remembered positions and sizes."""
+        self._arrange_windows_with_size()
 
-    def _arrange_windows_with_size(self, size=None):
+    def _arrange_windows_with_size(self):
         """Place windows at their remembered positions or tiled positions, with an optional client size."""
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback before arranging the windows.", "warn")
@@ -3709,9 +3704,7 @@ class App:
             self.status("No Growtopia windows found. Start the game first.", "warn")
             return
         wanted = self._wanted_rects()
-        if size is not None:
-            wanted = [None] * n
-        plan = plan_layout(wanted, monitor_rects(self.root), default_size=size)
+        plan = plan_layout(wanted, monitor_rects(self.root))
         placed = sum(1 for i in range(min(n, len(wins))) if move_window(wins[i], plan[i]))
         found = min(n, len(wins))
         if found < n:
@@ -3720,6 +3713,36 @@ class App:
             self.status(f"Placed {placed} of {found} windows. The rest would not move.", "warn")
         else:
             self.status("Game windows are in place." if found > 1 else "Game window is in place.", "ok")
+        self.refresh_window_status()
+
+    def narrow_windows_menu(self):
+        """Offer narrower game windows while preserving each window's height and center."""
+        menu = tk.Menu(self.root, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"],
+                       activebackground=THEME["ACCENT"], activeforeground=contrast_text(THEME["ACCENT"]),
+                       font=FONT, bd=0)
+        for width in (900, 800, 700):
+            menu.add_command(label=f"{width} px wide · keep height", command=lambda w=width: self.narrow_windows(w))
+        menu.add_separator()
+        menu.add_command(label="Restore 1024 px width", command=lambda: self.narrow_windows(1024))
+        menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+
+    def narrow_windows(self, width):
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback before resizing game windows.", "warn")
+            return
+        wins = sorted(list_game_windows(), key=lambda w: (w.left, w.top))[:self.n_tracks()]
+        if not wins:
+            self.status("No Growtopia windows found. Start the game first.", "warn")
+            return
+        placed = 0
+        for w in wins:
+            left, top, current_width, height = win_rect(w)
+            center = left + current_width / 2
+            target_width = int(width)
+            rect = (round(center - target_width / 2), top, target_width, height)
+            placed += int(move_window(w, rect))
+        self.status(f"Narrowed {placed} of {len(wins)} windows to {width} px wide; window height is unchanged.",
+                    "ok" if placed == len(wins) else "warn")
         self.refresh_window_status()
 
     def remember_positions(self):
