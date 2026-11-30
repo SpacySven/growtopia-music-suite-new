@@ -3730,7 +3730,7 @@ class App:
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback before resizing game windows.", "warn")
             return
-        wins = sorted(list_game_windows(), key=lambda w: (w.left, w.top))[:self.n_tracks()]
+        wins = sorted(list_game_windows(), key=lambda w: (w.left, w.top))
         if not wins:
             self.status("No Growtopia windows found. Start the game first.", "warn")
             return
