@@ -30,9 +30,11 @@ Open Growtopia in windowed mode, equip your keytar, and zoom out. In the Music S
 
 [GIF: creating a note map]
 
-Load a song from your library, or choose **Import MIDI**. Choose which player count opens immediately. In **Menu**, **Generate all player versions on MIDI import** saves 1P–4P versions using the same MIDI options; turn it off to save only the selected count. The 1P–4P filters let you find each version later. Make sure each active player has a note map, then press **Start**. Use **Save positions** to remember the current game window layout, then use **Arrange windows** to restore those positions and sizes.
+Load a song from your library, or choose **Import MIDI**. Choose which player count opens immediately. Under **Menu → MIDI import → Player versions to save**, select the versions you want. The selected **Open after import** count must be enabled too. For example, select only 3P and 4P in the menu, then choose 3P to open; the import saves only those two versions. The 1P–4P filters let you find versions later. Make sure each active player has a note map, then press **Start**. Use **Save positions** to remember the current game window layout, then use **Arrange windows** to restore those positions and sizes.
 
 [GIF: playing a song]
+
+The main menu is grouped into **Playback**, **Game windows**, **Library**, **MIDI import**, **Files**, and **Appearance**.
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
