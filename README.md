@@ -34,9 +34,11 @@ Load a song from your library, or choose **Import MIDI**. Choose which player co
 
 [GIF: playing a song]
 
-The main menu is grouped into **Playback**, **View**, **Game windows**, **Library**, **MIDI import**, **Files**, and **Appearance**. Hover a menu option to see what it does.
+The header keeps **Open instances**, **Arrange**, **Save positions**, and **Menu** beside each other at the same height. Menu options are grouped into **Playback**, **View**, **Game windows**, **Library**, **MIDI import**, **Files**, and **Appearance**. Hover an option to open a help box.
 
-Click **Hide library** beside the app title to collapse the library and shrink the window; click **Show library** to bring it back. The choice is remembered. Under **Menu → View**, you can also hide the piano display and player boxes to make the app narrower.
+Use **Hide players** to remove the Player 1–4 details while keeping the song and map library visible; the piano takes up the freed space. Drag the divider between the piano and player boxes to adjust their sizes. The app remembers the view and divider positions. **Hide library** is also available when you need more room, and **Reset layout** restores the default panels and sizes.
+
+Under **Menu → Appearance → Color themes**, choose Classic Purple, Ocean, Christmas, Police, Rainbow, Halloween, Sunset, Forest, or Arctic. You can also pick a custom color.
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
