@@ -1981,14 +1981,23 @@ class PianoView(tk.Canvas):
         return c - bw / 2, c + bw / 2
 
     def _note(self, x1, x2, y, color, dt, lane_bg):
-        """One falling note: rounded, with a glossy highlight, fading in at the top, brighter near the keys."""
-        top = y - self.note_h
-        fade = clamp(top / 18.0 + 0.4, 0.4, 1.0)
-        base = blend(lane_bg, color, fade)
-        body = blend(base, "#ffffff", 0.28 if dt < 0.15 else 0.0)
-        self._round(x1, top, x2, y, 3, fill=body, outline=blend(base, "#ffffff", 0.55), tags="n")
-        self.create_rectangle(x1 + 2, top + 1.5, x2 - 2, top + 1.5 + max(2.0, self.note_h * 0.32),
-                              fill=blend(body, "#ffffff", 0.4), outline="", tags="n")
+        """A translucent-looking note with a bright leading edge at its exact beat."""
+        mid = (x1 + x2) / 2
+        width = max(1.0, x2 - x1)
+        top = y - self.note_h * 1.35
+        fade = clamp(y / 20, 0.35, 1)
+        body = blend(lane_bg, color, fade)
+        edge = blend(body, "#ffffff", 0.32 + 0.3 * clamp(1 - dt / 0.18, 0, 1))
+        if width < 3:
+            self.create_line(mid, top, mid, y, fill=body, width=1, tags="n")
+            return
+        radius = min(width * 0.32, self.note_h * 0.38)
+        self._round(x1, top, x2, y, radius, fill=blend(lane_bg, body, 0.48),
+                    outline=body, tags="n")
+        lip = min(3, width * 0.35)
+        inset = min(radius, width / 3)
+        self.create_line(x1 + inset, y - lip, x2 - inset, y - lip,
+                         fill=edge, width=lip, capstyle="round", tags="n")
 
     def render(self, pos):
         self._pos = pos
@@ -2006,22 +2015,24 @@ class PianoView(tk.Canvas):
                 dt = times[i] - pos
                 if dt <= 0:                                   # just played: light the key
                     f = 1.0 + dt / 0.22
-                    if f > 0 and (slots[i] not in lit or f > lit[slots[i]][0]):
-                        lit[slots[i]] = (f, color)
+                    if f > 0:
+                        previous = lit.get(slots[i])
+                        if previous is None or f > previous[0]:
+                            lit[slots[i]] = (f, [color])
+                        elif f == previous[0] and color not in previous[1]:
+                            previous[1].append(color)
                 else:
                     blocks.append((dt, slots[i], p, color))
-        for (kind, at), (f, color) in lit.items():            # soft glow above the line, and a few sparks
+        for (kind, at), (f, colors) in lit.items():
             x1, x2 = self._lane((kind, at))
             bg = self.LANES[int(at) % 2]
-            for k in (3, 2, 1):
-                self.create_rectangle(x1, fh - 6 * k * f - 1, x2, fh, outline="",
-                                      fill=blend(bg, color, 0.18 * f * (4 - k)), tags="n")
-            if f > 0.15:
-                for j, off in enumerate((-0.28, 0.0, 0.28)):
-                    sx = (x1 + x2) / 2 + off * (x2 - x1)
-                    sy = fh - (1 - f) * (26 + 8 * j) - 3
-                    r = 1.2 + 1.4 * f
-                    self.create_oval(sx - r, sy - r, sx + r, sy + r, fill=blend(bg, blend(color, "#ffffff", 0.5), f), outline="", tags="n")
+            span = (x2 - x1) / len(colors)
+            for index, color in enumerate(colors):
+                left = x1 + index * span
+                self.create_oval(left, fh - 9 * f, left + span, fh,
+                                 fill=blend(bg, color, 0.48 * f), outline="", tags="n")
+                self.create_line(left, fh, left + span, fh, width=2,
+                                 fill=blend(bg, color, f), tags="n")
         # every note is full size and centred on its key. Only when two players hit the very same key at
         # the very same moment do they share it (side by side), so both colours can still be seen.
         same = {}
@@ -2035,11 +2046,11 @@ class PianoView(tk.Canvas):
                 self._note(x1 + k * sub + 0.5, x1 + (k + 1) * sub - 0.5, fh - dt * self.pps, color, dt, self.LANES[int(slot[1]) % 2])
         for i, rid in enumerate(self.white_ids):
             hit = lit.get(("white", i))
-            self.itemconfig(rid, fill=blend(self.WHITE, hit[1], 0.5 + 0.5 * hit[0]) if hit else self.WHITE)
-            self.itemconfig(self.white_shade[i], fill=blend(self.WHITE_SHADE, hit[1], 0.55 + 0.45 * hit[0]) if hit else self.WHITE_SHADE)
+            self.itemconfig(rid, fill=blend(self.WHITE, hit[1][0], hit[0]) if hit else self.WHITE)
+            self.itemconfig(self.white_shade[i], fill=blend(self.WHITE_SHADE, hit[1][0], hit[0]) if hit else self.WHITE_SHADE)
         for pos_, rid in self.black_ids.items():
             hit = lit.get(("black", pos_))
-            self.itemconfig(rid, fill=blend(self.BLACK, hit[1], 0.4 + 0.6 * hit[0]) if hit else self.BLACK)
+            self.itemconfig(rid, fill=blend(self.BLACK, hit[1][0], hit[0]) if hit else self.BLACK)
 
 
 def apply_piano_skin(name):
@@ -2859,8 +2870,10 @@ class LibraryPanel(tk.Frame):
         self.style_var = tk.StringVar(value=app.settings["style_filter"])
         self.favorites_only = tk.BooleanVar(value=bool(app.settings["favorites_only"]))
 
-        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
-        tk.Label(head, text="Songs", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
+        self.columnconfigure(0, weight=1)
+        for list_row in (3, 6):
+            self.rowconfigure(list_row, weight=1, uniform="library_lists")
+        head = self._heading(0, "Songs")
         self.favorite_filter = tk.Checkbutton(head, text="★", variable=self.favorites_only, command=self._on_favorites_filter,
                                                bg=THEME["CARD"], fg=THEME["TEXT"], selectcolor=THEME["PANEL"],
                                                activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
@@ -2871,12 +2884,14 @@ class LibraryPanel(tk.Frame):
                                   self.filter_var, self._on_filter, padx=8)
         player_filter.pack(side="right")
         Tooltip(player_filter, ("Player count", "Show all songs or only songs for the selected number of players."))
-        row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(0, 6))
+        row = tk.Frame(self, bg=THEME["CARD"])
+        row.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 6))
         self.style_filter = Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
                                       self.style_var, self._on_filter, padx=6)
         self.style_filter.pack(side="left")
         Tooltip(self.style_filter, ("Song style", "Filter songs by how their notes are split across players."))
-        srow = tk.Frame(self, bg=THEME["CARD"]); srow.pack(fill="x", padx=12, pady=(0, 8))
+        srow = tk.Frame(self, bg=THEME["CARD"])
+        srow.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 8))
         self.sort_var = tk.StringVar(value=app.settings["sort"] if app.settings["sort"] in SORT_KEYS else "name")
         self.sort_label = tk.StringVar(value=next(l for l, k in SORTS if k == self.sort_var.get()))
         box = ttk.Combobox(srow, textvariable=self.sort_label, state="readonly", width=8, values=[l for l, _ in SORTS], font=FONT)
@@ -2892,8 +2907,7 @@ class LibraryPanel(tk.Frame):
         self.entry.bind("<Escape>", lambda e: (self.search.set("") if not self._placeholder else None, self._focus_list()))
         self._focus_out(None)
 
-        self.tree = self._tree(("name", "len"),
-                               (("Name", 160, True), ("Length", 58, False)), 4)
+        self.tree = self._tree(3, "len", "Length")
         self.search.trace_add("write", lambda *a: self._fill())
         self.tree.bind("<Double-1>", lambda e: self._on_double(self.tree, e, self.items, self.app.open_entry))
         self.tree.bind("<Return>", lambda e: self._activate(self.tree, None, self.items, self.app.open_entry))
@@ -2901,21 +2915,22 @@ class LibraryPanel(tk.Frame):
         self.song_tip = TreeTooltip(self.tree, lambda iid: (self.items[iid].name, self.items[iid].details()) if iid in self.items else "")
         self.lbl_empty = tk.Label(self, text="", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL, anchor="w",
                                   justify="left", wraplength=270)
-        self.lbl_empty.pack(fill="x", padx=12, pady=(4, 0))
+        self.lbl_empty.grid(row=4, column=0, sticky="ew", padx=12, pady=(4, 0))
+        self.lbl_empty.grid_remove()
 
-        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
-        tk.Label(head, text="Note maps", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
+        head = self._heading(5, "Note maps")
         new_map_btn = make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL)
         new_map_btn.pack(side="right")
         Tooltip(new_map_btn, ("New map", "Create and save a note map for the Growtopia window."))
-        self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 4)
+        self.map_tree = self._tree(6, "type", "Coordinates")
         self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Button-3>", self._popup_map)
         self.map_tip = TreeTooltip(self.map_tree, lambda iid: (self.map_items[iid].name, "Follows the game window" if self.map_items[iid].info
                                                                else "Fixed screen position (old style)") if iid in self.map_items else "")
 
-        row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(10, 12))
+        row = tk.Frame(self, bg=THEME["CARD"])
+        row.grid(row=7, column=0, sticky="ew", padx=12, pady=(10, 12))
         import_btn = make_button(row, "Import MIDI", app.import_midi, "primary")
         import_btn.pack(side="left", fill="x", expand=True)
         Tooltip(import_btn, ("Import MIDI", "Choose a MIDI file, select a player count and style, then create the selected versions."))
@@ -2925,18 +2940,29 @@ class LibraryPanel(tk.Frame):
         self.menu = tk.Menu(self, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"], activebackground=THEME["ACCENT"],
                             activeforeground="#ffffff", font=FONT, bd=0)
 
-    def _tree(self, cols, heads, height):
+    def _heading(self, row, title):
+        head = tk.Frame(self, bg=THEME["CARD"])
+        head.grid(row=row, column=0, sticky="nsew", padx=12, pady=(10, 6))
+        self.rowconfigure(row, uniform="library_headers")
+        tk.Label(head, text=title, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
+        return head
+
+    def _tree(self, row, detail_column, detail_title):
         wrap = tk.Frame(self, bg=THEME["CARD"], highlightthickness=1,
                         highlightbackground=THEME["BORDER"])
-        wrap.pack(fill="both", expand=True, padx=12, pady=(0, 8))
-        tree = ttk.Treeview(wrap, columns=cols, show="headings", selectmode="browse", height=height, style="Lib.Treeview")
-        for col, (title, w, stretch) in zip(cols, heads):
-            tree.heading(col, text=title, anchor="w")
-            tree.column(col, width=w, minwidth=40, anchor="w", stretch=stretch)
+        wrap.grid(row=row, column=0, sticky="nsew", padx=12)
+        wrap.columnconfigure(0, weight=1)
+        wrap.rowconfigure(0, weight=1)
+        tree = ttk.Treeview(wrap, columns=("name", detail_column), show="headings",
+                            selectmode="browse", height=4, style="Lib.Treeview")
+        tree.heading("name", text="Name", anchor="w")
+        tree.column("name", width=150, minwidth=40, anchor="w")
+        tree.heading(detail_column, text=detail_title, anchor="w")
+        tree.column(detail_column, width=92, minwidth=40, anchor="w", stretch=False)
         sb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
-        tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y", padx=(5, 0), pady=2)
+        tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns", padx=(4, 2), pady=2)
         return tree
 
     # ---- search box ----
@@ -3022,12 +3048,12 @@ class LibraryPanel(tk.Frame):
             self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + display_name, fmt_time(s.duration)))
             if s is keep:
                 self.tree.selection_set(iid)
-        if not self.songs:
-            self.lbl_empty.config(text="No songs yet. Import a MIDI file, or put song .json files in the library folder.")
-        elif not self.items:
-            self.lbl_empty.config(text="Nothing matches." if (q or want or style or fav_only) else "")
+        if self.items:
+            self.lbl_empty.grid_remove()
         else:
-            self.lbl_empty.config(text="")
+            message = "Nothing matches." if self.songs else "No songs yet. Import a MIDI file to get started."
+            self.lbl_empty.config(text=message)
+            self.lbl_empty.grid()
 
     def _fill_maps(self):
         self.map_items = {}
@@ -3037,7 +3063,7 @@ class LibraryPanel(tk.Frame):
                 continue
             iid = f"m{n}"
             self.map_items[iid] = e
-            self.map_tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(e) else "") + e.name, "follows window" if e.info else "fixed position"))
+            self.map_tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(e) else "") + e.name, "Window" if e.info else "Screen"))
 
     # ---- mouse and keys ----
     def _entry_at(self, tree, items, event=None):
