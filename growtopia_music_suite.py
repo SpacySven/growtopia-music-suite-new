@@ -93,7 +93,14 @@ THEME = {
     "VIS_RECEPTOR": "#ffffff",
     "VIS_GLOW": "#ffcc00",
 }
-PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b")  # player 4 yellow
+PLAYER_COLOR_PALETTES = {
+    "Classic": ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b"),
+    "Ocean": ("#ff7b72", "#4da3ff", "#43d9c5", "#f4d35e"),
+    "Sunset": ("#ff5c70", "#ff9f43", "#8d6bff", "#ffe066"),
+    "Neon": ("#ff4fd8", "#34d8ff", "#b4f542", "#ff9f43"),
+    "Monochrome": ("#f2f2f2", "#bdbdbd", "#858585", "#4a4a4a"),
+}
+PLAYER_COLORS = PLAYER_COLOR_PALETTES["Classic"]  # player 4 yellow
 
 # Coordinated palettes for the app surfaces and controls.
 THEME_PRESETS = (
@@ -407,6 +414,7 @@ class Settings:
         "theme_preset": "Classic Purple",
         "custom_palette": {},
         "piano_skin": "Classic",
+        "player_palette": "Classic",
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
@@ -1514,7 +1522,7 @@ def apply_custom_palette(palette):
 
 
 def _tip_window(owner, content, x, y):
-    """A small hover box. content is 'title' or ('title', 'details'). Returns the window (or None)."""
+    """Create a hover card near its target and keep it fully inside one monitor."""
     title, detail = content if isinstance(content, tuple) else (content, "")
     if not title:
         return None
@@ -1533,9 +1541,23 @@ def _tip_window(owner, content, x, y):
         tk.Label(inner, text=detail, bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT_SMALL, wraplength=380,
                  justify="left").pack(anchor="w")
     tip.update_idletasks()
+    width, height = tip.winfo_width(), tip.winfo_height()
     x, y = int(x) + 14, int(y) + 18
+    monitors = monitor_rects(owner)
+    rect = next((r for r in monitors if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]), None)
+    if rect is None:
+        rect = min(monitors, key=lambda r: max(r[0] - x, 0, x - r[0] - r[2]) ** 2
+                   + max(r[1] - y, 0, y - r[1] - r[3]) ** 2)
+    left, top, screen_w, screen_h = rect
+    margin = 8
+    if x + width > left + screen_w - margin:
+        x -= width + 28
+    if y + height > top + screen_h - margin:
+        y -= height + 36
+    x = max(left + margin, min(x, left + screen_w - width - margin))
+    y = max(top + margin, min(y, top + screen_h - height - margin))
     try:
-        tip.geometry(f"+{x}+{y}")
+        tip.geometry(f"{x:+d}{y:+d}")
     except tk.TclError:
         tip.geometry(f"+{max(8, owner.winfo_toplevel().winfo_rootx() + 8)}"
                      f"+{max(8, owner.winfo_toplevel().winfo_rooty() + 8)}")
@@ -1892,6 +1914,13 @@ def apply_piano_skin(name):
     PianoView.BLACK = skin["black"]
     PianoView.LANES = skin["lanes"]
     return name if name in PIANO_SKINS else "Classic"
+
+
+def apply_player_palette(name):
+    global PLAYER_COLORS
+    name = name if name in PLAYER_COLOR_PALETTES else "Classic"
+    PLAYER_COLORS = PLAYER_COLOR_PALETTES[name]
+    return name
 
 
 class Knob(tk.Canvas):
@@ -2908,6 +2937,9 @@ class LibraryPanel(tk.Frame):
             return
         m = self.menu
         m.delete(0, "end")
+        m.add_command(label="Play next", command=lambda: self.app.queue_song(entry, next_up=True))
+        m.add_command(label="Add to queue", command=lambda: self.app.queue_song(entry))
+        m.add_separator()
         for i in range(4):
             m.add_command(label=f"Load into Player {i + 1}", command=lambda i=i: self.app.open_entry(entry, i))
         m.add_command(label=("★ Remove favorite" if self._is_favorite(entry) else "☆ Add to favorites"), command=lambda: self._toggle_favorite(entry))
@@ -3215,6 +3247,7 @@ class App:
             apply_custom_palette(self.settings["custom_palette"])
             apply_accent(self.settings["accent"])
         self.settings["piano_skin"] = apply_piano_skin(self.settings["piano_skin"])
+        self.settings["player_palette"] = apply_player_palette(self.settings["player_palette"])
         root.configure(bg=THEME["BG"])
         root.minsize(520, 400)
         root.resizable(True, True)
@@ -3227,6 +3260,9 @@ class App:
 
         self.engine = Engine()
         self.tracks = [Track(i) for i in range(4)]
+        self.song_queue = []
+        self._queue_window = None
+        self._queue_listbox = None
         self.cmd_q = queue.Queue()
         self.players = tk.IntVar(value=int(self.settings["players"]))
         self.loop_var = tk.BooleanVar(value=bool(self.settings["loop"]))
@@ -3259,6 +3295,7 @@ class App:
         self._last_status = ("", "info")
         self._rainbow_next = 0.0
         self.piano_skin_var = tk.StringVar(value=self.settings["piano_skin"])
+        self.player_palette_var = tk.StringVar(value=self.settings["player_palette"])
         self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
         self._setup_style()
         self._build_ui()
@@ -3437,7 +3474,7 @@ class App:
         inner = tk.Frame(panel, bg=T["CARD"]); inner.pack(fill="x", padx=14, pady=(10, 2))
         inner.columnconfigure(0, weight=1)
         left_t = tk.Frame(inner, bg=T["CARD"]); left_t.grid(row=0, column=0, sticky="nsew")
-        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(anchor="center", pady=(0, 4))
+        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(anchor="w", pady=(0, 4))
         self.btn_start = make_button(r, "Start", self.cmd_start, "success", width=6)
         self.btn_start.pack(side="left")
         Tooltip(self.btn_start, ("Start", "Starts or resumes playback."))
@@ -3450,6 +3487,10 @@ class App:
         tk.Checkbutton(r, text="Loop", variable=self.loop_var, command=self._on_loop, bg=T["CARD"], fg=T["TEXT"],
                        selectcolor=T["PANEL"], activebackground=T["CARD"], activeforeground=T["TEXT"], font=FONT,
                        highlightthickness=0, cursor="hand2").pack(side="left", padx=12)
+        self.queue_btn = make_button(r, self._queue_button_text(), self.show_queue, "secondary",
+                                     font=FONT_SMALL, padx=8)
+        self.queue_btn.pack(side="left", padx=(4, 0))
+        Tooltip(self.queue_btn, ("Playlist queue", "Right-click a song to add it. The next queued song plays after the current song finishes."))
         r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x", pady=(14, 0))
         self.lbl_time = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
         self.lbl_time.pack(side="left")
@@ -3523,6 +3564,7 @@ class App:
         T = THEME
         self._menu_help, self._menu_help_menus = {}, []
         self._menu_help_tip, self._menu_help_job, self._menu_hover_key = None, None, None
+        self._menu_help_watch_job = None
 
         def make_menu(owner):
             result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg="#ffffff",
@@ -3586,6 +3628,8 @@ class App:
                "Saves the current locations and sizes for Arrange windows.")
 
         library = section("Library", "Manage the song and note-map library.")
+        action(library, "Open playlist queue", self.show_queue,
+               "View, reorder, remove, or start songs queued to play next.")
         toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle,
                "Adds a confirmed Delete song action to the song right-click menu.")
         action(library, "Open library folder", self.open_library_folder,
@@ -3617,13 +3661,22 @@ class App:
         action(files, "Open a song or note map…", lambda: self.open_files_dialog(None),
                "Choose song or note-map files to load.")
 
-        appearance = section("Appearance", "Choose coordinated colors or change the piano key colors.")
+        appearance = section("Appearance", "Choose coordinated colors, piano-key style, or falling-note colors.")
+        solid_themes = make_menu(appearance)
+        appearance.add_cascade(label="Solid themes", menu=solid_themes,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Solid themes"] = "Choose a coordinated, non-animated color theme."
+        animated_themes = make_menu(appearance)
+        appearance.add_cascade(label="Animated themes", menu=animated_themes,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Animated themes"] = "Choose a theme that gently changes colors while the app is open."
         for name, palette in THEME_PRESETS:
             label = f"●   {name}"
-            appearance.add_command(label=label, foreground=palette["ACCENT"],
-                                   command=lambda n=name: self.apply_theme(preset=n))
+            target = animated_themes if name in ANIMATED_THEMES else solid_themes
+            target.add_command(label=label, foreground=palette["ACCENT"],
+                               command=lambda n=name: self.apply_theme(preset=n))
             self._menu_help[name] = (
-                f"Cycles the app's accent through the {name.lower()} colors."
+                f"Gently cycles coordinated {name.lower()} colors across the app."
                 if name in ANIMATED_THEMES else
                 f"Applies coordinated {name.lower()} colors to the app background, panels, borders, and controls."
             )
@@ -3633,14 +3686,20 @@ class App:
         piano_menu = make_menu(appearance)
         appearance.add_cascade(label="Piano key colors…", menu=piano_menu,
                                foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Piano key colors…"] = "Change the piano's natural keys, accidentals, and falling-note lanes."
+        self._menu_help["Piano key colors…"] = "Change the natural and sharp keys plus the piano's background lanes."
         for skin_name in PIANO_SKINS:
             label = f"{skin_name} keys"
-            piano_menu.add_radiobutton(
-                label=label, value=skin_name, variable=self.piano_skin_var,
-                command=lambda n=skin_name: self.set_piano_skin(n)
-            )
-            self._menu_help[label] = f"Use the {skin_name.lower()} colors for the piano keys and note lanes."
+            piano_menu.add_radiobutton(label=label, value=skin_name, variable=self.piano_skin_var,
+                                       command=lambda n=skin_name: self.set_piano_skin(n))
+            self._menu_help[label] = f"Use the {skin_name.lower()} colors for the piano keys and background."
+        note_menu = make_menu(appearance)
+        appearance.add_cascade(label="Falling-note colors…", menu=note_menu,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Falling-note colors…"] = "Change the colors used for each player's falling notes."
+        for palette_name in PLAYER_COLOR_PALETTES:
+            note_menu.add_radiobutton(label=palette_name, value=palette_name, variable=self.player_palette_var,
+                                      command=lambda n=palette_name: self.set_player_palette(n))
+            self._menu_help[palette_name] = f"Use the {palette_name.lower()} colors for falling notes and player labels."
 
         self._refresh_toggles()
         return menu
@@ -3706,9 +3765,9 @@ class App:
                 actual_w, actual_h = tip.winfo_width(), tip.winfo_height()
                 box_x = max(left + margin, min(box_x, left + width - actual_w - margin))
                 box_y = max(top + margin, min(box_y, top + height - actual_h - margin))
-                tip.geometry(f"+{box_x}+{box_y}")
-                tip.bind("<Leave>", lambda e: self.root.after(180, self._hide_menu_help_when_closed), add="+")
+                tip.geometry(f"{box_x:+d}{box_y:+d}")
                 self._menu_help_tip = tip
+                self._menu_help_watch_job = self.root.after(160, self._watch_menu_help_pointer)
         except tk.TclError:
             return
 
@@ -3719,6 +3778,12 @@ class App:
             except tk.TclError:
                 pass
             self._menu_help_job = None
+        if self._menu_help_watch_job is not None:
+            try:
+                self.root.after_cancel(self._menu_help_watch_job)
+            except tk.TclError:
+                pass
+            self._menu_help_watch_job = None
         if self._menu_help_tip is not None:
             try:
                 self._menu_help_tip.destroy()
@@ -3727,25 +3792,40 @@ class App:
             self._menu_help_tip = None
         self._menu_hover_key = None
 
-    def _hide_menu_help_when_closed(self):
+    def _menu_help_pointer_inside(self):
         try:
             x, y = self.root.winfo_pointerxy()
             for menu in self._menu_help_menus:
                 try:
-                    if not menu.winfo_ismapped():
-                        continue
-                    left, top = menu.winfo_rootx(), menu.winfo_rooty()
-                    if left <= x <= left + menu.winfo_width() and top <= y <= top + menu.winfo_height():
-                        return
+                    if menu.winfo_ismapped():
+                        left, top = menu.winfo_rootx(), menu.winfo_rooty()
+                        if left <= x <= left + menu.winfo_width() and top <= y <= top + menu.winfo_height():
+                            return True
                 except tk.TclError:
                     continue
             tip = self._menu_help_tip
             if tip is not None and tip.winfo_exists():
                 left, top = tip.winfo_rootx(), tip.winfo_rooty()
                 if left <= x <= left + tip.winfo_width() and top <= y <= top + tip.winfo_height():
-                    return
+                    return True
         except tk.TclError:
             pass
+        return False
+
+    def _watch_menu_help_pointer(self):
+        self._menu_help_watch_job = None
+        if not self._menu_hover_key:
+            return
+        if self._menu_help_pointer_inside():
+            self._menu_help_watch_job = self.root.after(160, self._watch_menu_help_pointer)
+        else:
+            self._close_menu_help()
+
+    def _hide_menu_help_when_closed(self):
+        if self._menu_help_pointer_inside():
+            if self._menu_help_watch_job is None and self._menu_hover_key:
+                self._menu_help_watch_job = self.root.after(160, self._watch_menu_help_pointer)
+            return
         self._close_menu_help()
 
     def _show_main_menu(self):
@@ -3812,6 +3892,20 @@ class App:
         self.settings.save()
         self._rebuilding = True
         self.root.after(30, lambda: self.rebuild_ui("Piano style changed."))
+
+    def set_player_palette(self, name):
+        if name not in PLAYER_COLOR_PALETTES:
+            return
+        if self.engine.state != Engine.IDLE:
+            self.player_palette_var.set(self.settings["player_palette"])
+            self.status("Stop playback before changing falling-note colors.", "warn")
+            return
+        apply_player_palette(name)
+        self.player_palette_var.set(name)
+        self.settings["player_palette"] = name
+        self.settings.save()
+        self._rebuilding = True
+        self.root.after(30, lambda: self.rebuild_ui("Falling-note colors changed."))
 
     def apply_theme(self, color=None, preset=None):
         """Apply a complete named palette or a custom accent, then rebuild the window."""
@@ -4157,6 +4251,140 @@ class App:
         if any(t.song or t.notemap for t in self.tracks[: self.n_tracks()]):
             self.status("Restored your last session. Press Start (9) when the game is ready.", "info")
 
+    # ---------- playlist queue ----------
+    def _queue_button_text(self):
+        return f"Queue ({len(getattr(self, 'song_queue', ()))})"
+
+    def _refresh_queue_button(self):
+        button = getattr(self, "queue_btn", None)
+        if button is not None:
+            try:
+                button.config(text=self._queue_button_text())
+            except tk.TclError:
+                pass
+        self._refresh_queue_window()
+
+    def queue_song(self, entry, next_up=False):
+        if next_up:
+            self.song_queue.insert(0, entry)
+            message = f"Added {entry.name} to the front of the queue."
+        else:
+            self.song_queue.append(entry)
+            message = f"Added {entry.name} to the queue."
+        self._refresh_queue_button()
+        self.status(message, "ok")
+
+    def _refresh_queue_window(self):
+        box = self._queue_listbox
+        if box is None:
+            return
+        try:
+            if box.winfo_exists():
+                box.delete(0, "end")
+                for number, entry in enumerate(self.song_queue, 1):
+                    box.insert("end", f"{number:02d}.  {entry.name}  ·  {entry.count}P")
+        except tk.TclError:
+            self._queue_listbox = None
+
+    def show_queue(self):
+        window = self._queue_window
+        try:
+            if window is not None and window.winfo_exists():
+                window.deiconify()
+                window.lift()
+                self._refresh_queue_window()
+                return
+        except tk.TclError:
+            pass
+        window = tk.Toplevel(self.root)
+        self._queue_window = window
+        window.title("Playlist queue")
+        window.configure(bg=THEME["BG"])
+        window.transient(self.root)
+        window.geometry("430x360")
+        window.minsize(340, 260)
+        set_dark_titlebar(window)
+        tk.Label(window, text="Up next", bg=THEME["BG"], fg=THEME["TEXT"],
+                 font=FONT_BOLD, anchor="w").pack(fill="x", padx=14, pady=(14, 8))
+        body = tk.Frame(window, bg=THEME["PANEL"], highlightthickness=1,
+                        highlightbackground=THEME["BORDER"])
+        body.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+        self._queue_listbox = tk.Listbox(
+            body, bg=THEME["PANEL"], fg=THEME["TEXT"], selectbackground=THEME["ACCENT"],
+            selectforeground="#ffffff", font=FONT, relief="flat", borderwidth=0,
+            highlightthickness=0, activestyle="none"
+        )
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=self._queue_listbox.yview)
+        self._queue_listbox.configure(yscrollcommand=scrollbar.set)
+        self._queue_listbox.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        scrollbar.pack(side="right", fill="y", padx=(0, 6), pady=8)
+        buttons = tk.Frame(window, bg=THEME["BG"])
+        buttons.pack(fill="x", padx=14, pady=(0, 12))
+
+        def selected_index():
+            selected = self._queue_listbox.curselection()
+            return selected[0] if selected else None
+
+        def move_selected(step):
+            index = selected_index()
+            if index is None:
+                return
+            target = max(0, min(len(self.song_queue) - 1, index + step))
+            if target == index:
+                return
+            entry = self.song_queue.pop(index)
+            self.song_queue.insert(target, entry)
+            self._refresh_queue_button()
+            self._queue_listbox.selection_set(target)
+            self._queue_listbox.activate(target)
+
+        def remove_selected():
+            index = selected_index()
+            if index is not None:
+                self.song_queue.pop(index)
+                self._refresh_queue_button()
+
+        def play_selected():
+            index = selected_index()
+            if index is None:
+                return
+            if self.engine.state != Engine.IDLE:
+                self.status("Stop playback before starting a queued song.", "warn")
+                return
+            entry = self.song_queue.pop(index)
+            self._refresh_queue_button()
+            self._play_queued_entry(entry)
+
+        make_button(buttons, "Play selected", play_selected, "success", font=FONT_SMALL, padx=9).pack(side="left")
+        make_button(buttons, "↑", lambda: move_selected(-1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
+        make_button(buttons, "↓", lambda: move_selected(1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
+        make_button(buttons, "Remove", remove_selected, "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
+        make_button(buttons, "Clear", self.clear_queue, "ghost", font=FONT_SMALL, padx=8).pack(side="right")
+        window.bind("<Return>", lambda _e: play_selected())
+        window.protocol("WM_DELETE_WINDOW", window.withdraw)
+        self._refresh_queue_window()
+
+    def clear_queue(self):
+        self.song_queue.clear()
+        self._refresh_queue_button()
+
+    def _play_queued_entry(self, entry):
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback before starting a queued song.", "warn")
+            return
+        self.open_entry(entry)
+        self.cmd_start()
+        if self.engine.state == Engine.PLAYING:
+            self.status(f"Playing {entry.name} from the queue.", "ok")
+
+    def play_next_queued(self):
+        if not self.song_queue or self.engine.state != Engine.IDLE:
+            self._refresh_queue_button()
+            return
+        entry = self.song_queue.pop(0)
+        self._refresh_queue_button()
+        self._play_queued_entry(entry)
+
     # ---------- library ----------
     def refresh_library(self):
         try:
@@ -4489,6 +4717,8 @@ class App:
             reason = self.engine.end_reason
             if reason == "finished":
                 self.status("Finished.", "info")
+                if self.song_queue:
+                    self.root.after(100, self.play_next_queued)
             elif reason == "failsafe":
                 self.status("Emergency stop: the mouse reached the screen corner.", "warn")
             elif reason.startswith("error"):
