@@ -42,7 +42,7 @@ Under **Menu → Appearance → Color themes**, choose Classic Purple, Ocean, Ch
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
-Right-click a song to delete it after enabling **Allow deleting songs** in **Menu**. The setting is off by default. Player-count variants created by one MIDI import are deleted together. Drag the divider between the library and player controls to resize the library, or widen the window to make more room for long song names. Song entries with the same displayed name get a `(2)`, `(3)`, and so on. When importing MIDI, an identical generated player version replaces its existing file. **Replace same-name songs on MIDI import** in **Menu** also replaces an existing version when its contents differ; turn it off to keep different songs as numbered copies.
+Right-click a song to delete it after enabling **Allow deleting songs** in **Menu**. The setting is off by default. Player-count variants created by one MIDI import are deleted together. Song entries with the same displayed name get a `(2)`, `(3)`, and so on. When importing MIDI, an identical generated player version replaces its existing file. **Replace same-name songs on MIDI import** in **Menu** also replaces an existing version when its contents differ; turn it off to keep different songs as numbered copies.
 
 ## Multiple Growtopia windows
 
