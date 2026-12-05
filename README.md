@@ -15,15 +15,23 @@ Open Growtopia in windowed mode and equip your keytar. Choose **New map**, follo
 
 [GIF: creating a note map]
 
-Choose **Import MIDI**, select the player count and style, then import. Generated player versions follow **Menu → MIDI import → Player versions to save**. Load a note map for each player, then press **Start**.
+Choose **Import MIDI**, select the player count and style, then import. Load a note map for each player, then press **Start**.
 
 [GIF: playing a song]
 
-Right-click a song to add it to the queue or choose **Play next**. The next queued song starts when the current one finishes. Use **Queue** by the playback controls to reorder, remove, or start a queued song.
+## Open multiple instances
 
-Use **Open instances** to launch 2, 3, or 4 Growtopia windows. Place `handle64.exe` and the PowerShell launcher beside the app; Windows will ask for administrator access.
+The instance launcher needs `Growtopia-Multi.ps1` and Microsoft's `handle64.exe`.
 
-Right-click songs and maps to mark favorites. Use the **★** filter to show favorites. To delete songs, enable **Allow song deletion** in the menu first. **Appearance** has app themes, piano-key styles, and falling-note color sets.
+1. Download the [Sysinternals Handle utility from Microsoft](https://learn.microsoft.com/sysinternals/downloads/handle).
+2. Open the downloaded `Handle.zip` and extract its files.
+3. Copy **`handle64.exe`** into the same folder as `growtopia_music_suite.py` and `Growtopia-Multi.ps1`. Keep the filename exactly as shown.
+4. Start the Music Suite, click **Open instances**, and choose 2, 3, or 4.
+5. Approve the Windows administrator prompt. The launcher needs elevated access to open multiple game instances.
+
+If the button reports a missing file, check that `handle64.exe` and `Growtopia-Multi.ps1` are beside the Python script.
+
+Songs and note maps can be marked as favorites from their right-click menus. Use the **★** filter to show favorites. To delete songs, enable **Allow song deletion** in the menu first.
 
 ## Hotkeys
 
