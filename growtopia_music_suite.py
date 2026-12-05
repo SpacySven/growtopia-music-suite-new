@@ -405,6 +405,7 @@ class Settings:
         "sort": "name",                    # song list order: name, newest, oldest, longest, shortest
         "accent": "#9b30ff",               # theme colour
         "theme_preset": "Classic Purple",
+        "custom_palette": {},
         "piano_skin": "Classic",
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
@@ -1500,6 +1501,16 @@ def apply_theme_preset(name):
         return False
     THEME.update(palette)
     return True
+
+
+def apply_custom_palette(palette):
+    """Restore saved surface colors for the custom accent selection."""
+    if not isinstance(palette, dict):
+        return
+    for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED"):
+        color = palette.get(key)
+        if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            THEME[key] = color
 
 
 def _tip_window(owner, content, x, y):
@@ -3201,6 +3212,7 @@ class App:
         root.title(APP_NAME)
         self.settings = settings or Settings()
         if not apply_theme_preset(self.settings["theme_preset"]):
+            apply_custom_palette(self.settings["custom_palette"])
             apply_accent(self.settings["accent"])
         self.settings["piano_skin"] = apply_piano_skin(self.settings["piano_skin"])
         root.configure(bg=THEME["BG"])
@@ -3810,8 +3822,12 @@ class App:
         if preset:
             apply_theme_preset(preset)
             c = THEME["ACCENT"]
+            self.settings["custom_palette"] = {}
         else:
             c = apply_accent(color or THEME["ACCENT"])
+            self.settings["custom_palette"] = {
+                key: THEME[key] for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED")
+            }
         self.settings["accent"] = c
         self.settings["theme_preset"] = preset or "Custom"
         self.settings.save()
