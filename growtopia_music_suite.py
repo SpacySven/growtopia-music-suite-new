@@ -1530,12 +1530,10 @@ def contrast_text(color):
 
 
 def apply_accent(color):
-    """Change the accent and readable text tint without altering the app surfaces."""
+    """Change the accent only, leaving normal text and app surfaces untouched."""
     c = fit_accent(color)
     THEME["ACCENT"] = c
     THEME["ACCENT_SOFT"] = _shade(c, 0.78)
-    THEME["TEXT"] = c
-    THEME["MUTED"] = blend(c, "#ffffff", 0.28)
     return c
 
 
@@ -1550,8 +1548,6 @@ def apply_theme_preset(name):
     else:
         THEME["ACCENT"] = palette["ACCENT"]
         THEME["ACCENT_SOFT"] = palette["ACCENT_SOFT"]
-        THEME["TEXT"] = palette["ACCENT"]
-        THEME["MUTED"] = blend(palette["ACCENT"], "#ffffff", 0.28)
     return True
 
 
@@ -3409,25 +3405,44 @@ class App:
     def _apply_geometry(self):
         m = re.fullmatch(r"(\d+)x(\d+)(\+-?\d+\+-?\d+)?", self.settings["geometry"] or "")
         if m and int(m.group(1)) >= 700:
-            self._width, self._height, self._pos = int(m.group(1)), int(m.group(2)), m.group(3) or ""
+            width, height = int(m.group(1)), int(m.group(2))
+            if width < self.root.winfo_screenwidth() - 8 or height < self.root.winfo_screenheight() - 60:
+                self._width, self._height, self._pos = width, height, m.group(3) or ""
+            else:
+                self._width, self._height, self._pos = 1100, 0, ""
         self.root.bind("<Configure>", self._on_root_configure)
 
     def _on_root_configure(self, e):
-        if e.widget is self.root and e.width > 300 and e.height > 200:
-            self._width, self._height = e.width, e.height
+        if e.widget is not self.root or e.width <= 300 or e.height <= 200:
+            return
+        try:
+            if self.root.state() != "normal":
+                return
+            screen_w, screen_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            if e.width >= screen_w - 8 and e.height >= screen_h - 60:
+                return
+        except tk.TclError:
+            return
+        self._width, self._height = e.width, e.height
 
     def fit_height(self, initial=False):
-        """The window is never smaller than its content (so nothing, like the speed knob, gets cropped).
-        You can make it larger in both directions; the extra room goes to the piano and the song list."""
+        """Ensure content fits without resetting a user's current window size."""
         try:
             self.root.update_idletasks()
             rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
-            # Fit the first launch to its controls, then allow the workspace to be
-            # resized below its natural width while the library keeps a steady width.
             if initial:
                 self._width = max(self._width, rw)
-            self.root.minsize(520, rh)
-            self.root.geometry(f"{max(520, self._width)}x{max(self._height, rh)}{self._pos if initial else ''}")
+                target_h = max(self._height, rh)
+                self.root.minsize(520, rh)
+                self.root.geometry(f"{max(520, self._width)}x{target_h}{self._pos}")
+                return
+
+            if self.root.state() != "normal":
+                return
+            current_h = self.root.winfo_height()
+            if rh > current_h + 2:
+                self.root.minsize(520, rh)
+                self.root.geometry(f"{max(520, self.root.winfo_width())}x{rh}")
         except tk.TclError:
             pass
 
@@ -3771,11 +3786,8 @@ class App:
 
     # ---------- theme color ----------
     def _cache_accent_widgets(self):
-        """Cache accent and theme-aware widgets for lightweight live theme updates."""
-        self._accent_widgets, self._theme_widgets = [], []
-        theme_keys = ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED", "VIS_BG")
-        option_names = ("background", "foreground", "highlightbackground", "activebackground",
-                        "activeforeground", "selectcolor", "fieldbackground", "troughcolor")
+        """Cache accent-aware widgets so animated themes avoid rescanning the UI each update."""
+        self._accent_widgets = []
 
         def collect(parent):
             for widget in parent.winfo_children():
@@ -3784,26 +3796,15 @@ class App:
                 if (callable(getattr(widget, "restyle_accent", None))
                         or isinstance(widget, (Segmented, Knob, PianoView))):
                     self._accent_widgets.append(widget)
-                colors = {}
-                for option in option_names:
-                    try:
-                        value = str(widget.cget(option)).lower()
-                    except tk.TclError:
-                        continue
-                    key = next((name for name in theme_keys
-                                if value == str(THEME.get(name, "")).lower()), None)
-                    if key:
-                        colors[option] = key
-                if colors:
-                    self._theme_widgets.append((widget, colors))
                 collect(widget)
 
         try:
             collect(self.root)
         except tk.TclError:
-            self._accent_widgets, self._theme_widgets = [], []
+            self._accent_widgets = []
 
     def _animate_theme_colors(self):
+        """Animate only the accent; keep window surfaces and menus stable."""
         colors = ANIMATED_THEMES.get(self.settings["theme_preset"])
         if not colors:
             return
@@ -3812,49 +3813,13 @@ class App:
         fraction = phase - int(phase)
         color = blend(colors[index], colors[(index + 1) % len(colors)], fraction)
         apply_accent(color)
-        THEME.update({
-            "BG": blend("#07060a", color, 0.045),
-            "CARD": blend("#0f0d13", color, 0.08),
-            "PANEL": blend("#15121a", color, 0.13),
-            "PANEL_DARK": blend("#0b0a0f", color, 0.075),
-            "BORDER": blend("#2a2433", color, 0.34),
-            "TEXT": blend("#f3eaff", color, 0.22),
-            "MUTED": blend("#9c90a8", color, 0.28),
-            "VIS_BG": blend("#000000", color, 0.04),
-        })
         try:
-            self.root.configure(bg=THEME["BG"])
-            for widget, options in self._theme_widgets:
-                try:
-                    if not widget.winfo_exists():
-                        continue
-                    changes = {option: THEME[key] for option, key in options.items()}
-                    if changes:
-                        widget.configure(**changes)
-                except tk.TclError:
-                    continue
-
-            for menu in self._menu_help_menus:
-                try:
-                    if menu.winfo_ismapped():
-                        continue
-                    menu.configure(bg=THEME["PANEL"], fg=THEME["TEXT"],
-                                   activebackground=THEME["ACCENT"],
-                                   activeforeground=contrast_text(THEME["ACCENT"]))
-                except tk.TclError:
-                    continue
-
             style = ttk.Style(self.root)
-            style.configure("Lib.Treeview", background=THEME["PANEL"], fieldbackground=THEME["PANEL"],
-                            foreground=THEME["TEXT"])
-            style.configure("Lib.Treeview.Heading", background=THEME["PANEL_DARK"], foreground=THEME["MUTED"])
-            style.configure("TCombobox", fieldbackground=THEME["PANEL"], background=THEME["PANEL"],
-                            foreground=THEME["TEXT"], arrowcolor=THEME["TEXT"], bordercolor=THEME["BORDER"])
-            style.configure("Vertical.TScrollbar", background=THEME["BORDER"], troughcolor=THEME["PANEL_DARK"],
-                            bordercolor=THEME["PANEL_DARK"], arrowcolor=THEME["MUTED"])
-            style.configure("Horizontal.TScale", troughcolor=THEME["PANEL_DARK"], background=THEME["ACCENT"],
-                            lightcolor=THEME["ACCENT"], darkcolor=THEME["ACCENT_SOFT"])
-
+            style.configure("Horizontal.TScale", background=THEME["ACCENT"], lightcolor=THEME["ACCENT"],
+                            darkcolor=THEME["ACCENT_SOFT"])
+            style.map("Horizontal.TScale", background=[("active", THEME["ACCENT_SOFT"])])
+            style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
+                      foreground=[("selected", "#ffffff")])
             for widget in self._accent_widgets:
                 try:
                     if not widget.winfo_exists():
@@ -3868,7 +3833,6 @@ class App:
                         widget.accent = THEME["ACCENT"]
                         widget._draw()
                     elif isinstance(widget, PianoView):
-                        widget.configure(bg=THEME["VIS_BG"], highlightbackground=THEME["BORDER"])
                         widget.itemconfig("theme-accent-line", fill=THEME["ACCENT"])
                 except tk.TclError:
                     continue
@@ -4587,6 +4551,13 @@ class App:
 
     def cmd_stop(self):
         self.engine.stop()
+        old = self._last_state
+        self._last_state = Engine.IDLE
+        self._update_controls(Engine.IDLE)
+        self.progress_var.set(0)
+        self.lbl_time.config(text="00:00")
+        if old != Engine.IDLE:
+            self.status("Stopped.", "info")
 
     def cmd_speed(self, steps):
         self.set_tempo(self.tempo + steps * TEMPO_STEP)
@@ -4666,6 +4637,10 @@ class App:
                 if calibrator is not None and calibrator.page in ("grid", "review") and cmd in ("start", "stop"):
                     action = calibrator._test_play if cmd == "start" else calibrator._stop_test
                     self.root.after(0, action)
+                elif cmd == "stop":
+                    # Stop the click worker immediately, even if the Tk UI is busy drawing.
+                    self.engine.stop()
+                    self.cmd_q.put(cmd)
                 else:
                     self.cmd_q.put(cmd)
             return callback
@@ -4799,7 +4774,10 @@ class App:
             except Exception:
                 pass
         try:
-            self.settings["geometry"] = self.root.geometry()
+            if self.root.state() == "normal":
+                self.settings["geometry"] = self.root.geometry()
+            else:
+                self.settings["geometry"] = f"{max(700, self._width)}x{max(0, self._height)}{self._pos}"
             self.settings.save()
         except Exception:
             pass
