@@ -1191,19 +1191,22 @@ def locate_window(track, used, restore=False, fix_size=False):
         if w is None:
             why = "Window detection is unavailable" if gw is None else "Game window not found"
             return {"window": None, "origin": saved_origin, "level": "warn",
-                    "text": f"{why}. Using the position saved in the map."}
+                    "text": f"{why}. Open a Growtopia window before playing."}
         try:
             if w.isMinimized:
                 if restore:
                     focus_window(w)
                     time.sleep(0.3)
+                    if w.isMinimized:
+                        return {"window": None, "origin": saved_origin, "level": "warn",
+                                "text": "Could not restore the minimized game window."}
                 else:
                     return {"window": w, "origin": saved_origin, "level": "warn",
                             "text": "Game window is minimized."}
             l, t, ww, hh = win_rect(w)
         except Exception:
             return {"window": None, "origin": saved_origin, "level": "warn",
-                    "text": "Could not read the game window. Using the saved position."}
+                    "text": "Could not read the game window position."}
         resized = False
         if saved and restore and fix_size and (abs(ww - saved["width"]) > 2 or abs(hh - saved["height"]) > 2):
             try:                                              # put the window back to the size the map was made at
@@ -1272,16 +1275,28 @@ class Engine:
                 if miss:
                     shown = ", ".join(miss[:6]) + ("..." if len(miss) > 6 else "")
                     warns.append(f"{t.label}: {len(miss)} note(s) are not in the map and will be skipped ({shown}).")
+        used = set()
+        for t in active:
+            info = locate_window(t, used)
+            window = info["window"]
+            if window is not None:
+                used.add(_win_id(window))
+            elif t.song.needs_map and t.notemap.relative:
+                return f"{t.label}: {info['text']}", []
         return None, warns
+
+    @property
+    def generation(self):
+        return self._gen
 
     # ---- controls (call from the UI thread) ----
     def start(self):
         with self._lock:
             if self.state == self.PAUSED:
                 self.state = self.PLAYING
-                return
+                return True
             if self.state != self.IDLE:
-                return
+                return False
             if self.pos >= self.duration:
                 self.pos = 0.0
             self._gen += 1
@@ -1290,6 +1305,7 @@ class Engine:
             self.end_reason = ""
             self.state = self.PLAYING
             threading.Thread(target=self._run, args=(gen,), daemon=True).start()
+            return True
 
     def toggle_pause(self):
         with self._lock:
@@ -1301,8 +1317,7 @@ class Engine:
     def stop(self, reason="stopped"):
         with self._lock:
             self._gen += 1                 # tells any running worker to quit
-            if self.state != self.IDLE:
-                self.end_reason = reason
+            self.end_reason = reason
             self.state = self.IDLE
             self.pos = 0.0
             self._seek_req = None
@@ -1327,6 +1342,8 @@ class Engine:
         used, to_focus = set(), []
         for tr in active:
             info = locate_window(tr, used, restore=True, fix_size=self.fix_size)
+            if info["window"] is None and tr.song.needs_map and tr.notemap and tr.notemap.relative:
+                raise RuntimeError(f"{tr.label}: {info['text']}")
             tr.origin, tr.window_info = info["origin"], info
             if info.get("resized"):
                 self._post("info", f"{tr.label}: window resized to match its note map.")
@@ -4095,27 +4112,49 @@ class App:
         if errors:
             messagebox.showerror("Some files could not be opened", "\n".join(errors[:6]), parent=self.root)
 
+    def _clear_song(self, idx):
+        tr = self.tracks[idx]
+        tr.song, tr.song_path, tr.song_name, tr.played = None, None, "", 0
+        if self.settings["last_song"][idx]:
+            self._remember("last_song", idx, None)
+
     def open_entry(self, entry, target=None):
-        """Load a song from the list. All parts go to their own players and the player count follows the song."""
+        """Read every requested part before changing which song is loaded."""
         files = entry.files()
+        if target is not None:
+            files = {target + 1: files[min(files)]}
+        loaded = {}
+        try:
+            for player, path in files.items():
+                kind, song = read_any(path)
+                if kind != "song":
+                    raise ValueError(f"{Path(path).name} is a note map, not a song.")
+                loaded[player - 1] = (path, song)
+        except ValueError as e:
+            messagebox.showerror("Can't open song", str(e), parent=self.root)
+            self.status("Song not loaded. Check that its library files still exist.", "error")
+            return False
         if target is not None:
             if target >= self.n_tracks():
                 self.set_players(target + 1)
-            self.load_song_file(files[min(files)], target)
-            return
+            self.apply_song(target, *loaded[target])
+            return True
         n = entry.count
         if n != self.n_tracks():
             self.set_players(n)
+        else:
+            self.engine.stop()
         for idx in range(n):
-            if idx + 1 in files:
-                self.load_song_file(files[idx + 1], idx)
+            if idx in loaded:
+                self.apply_song(idx, *loaded[idx], quiet=True)
             else:
-                self.tracks[idx].song, self.tracks[idx].song_name = None, ""
+                self._clear_song(idx)
         self.after_tracks_changed()
         self.status(f"Loaded {entry.name}" + (f" for {n} players." if n > 1 else "."), "ok")
         miss = "".join(self._missing_text(t) for t in self.tracks[:n])
         if miss:
             self.status(self.status_var.get() + miss, "warn")
+        return True
 
     def load_map_entry(self, entry, target=None):
         """Load a note map from the list: into every player (double-click) or into one player (right-click)."""
@@ -4308,12 +4347,7 @@ class App:
             index = selected_index()
             if index is None:
                 return
-            if self.engine.state != Engine.IDLE:
-                self.status("Stop playback before starting a queued song.", "warn")
-                return
-            entry = self.song_queue.pop(index)
-            self._refresh_queue_button()
-            self._play_queued_entry(entry)
+            self._play_queued_index(index)
 
         make_button(buttons, "Play selected", play_selected, "success", font=FONT_SMALL, padx=9).pack(side="left")
         make_button(buttons, "↑", lambda: move_selected(-1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
@@ -4329,22 +4363,18 @@ class App:
         self.song_queue.clear()
         self._refresh_queue_button()
 
-    def _play_queued_entry(self, entry):
+    def _play_queued_index(self, index):
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback before starting a queued song.", "warn")
             return
-        self.open_entry(entry)
-        self.cmd_start()
-        if self.engine.state == Engine.PLAYING:
-            self.status(f"Playing {entry.name} from the queue.", "ok")
+        entry = self.song_queue[index]
+        if self.open_entry(entry) and self.cmd_start():
+            self.song_queue.pop(index)
+            self._refresh_queue_button()
 
     def play_next_queued(self):
-        if not self.song_queue or self.engine.state != Engine.IDLE:
-            self._refresh_queue_button()
-            return
-        entry = self.song_queue.pop(0)
-        self._refresh_queue_button()
-        self._play_queued_entry(entry)
+        if self.song_queue and self.engine.state == Engine.IDLE:
+            self._play_queued_index(0)
 
     # ---------- library ----------
     def refresh_library(self):
@@ -4463,8 +4493,13 @@ class App:
         self.refresh_library()
         n = len(files)
         self.set_players(n)
-        for idx, path in enumerate(files):
-            self.load_song_file(path, idx)
+        for idx, (path, part) in enumerate(zip(files, result.parts)):
+            if part:
+                if not self.load_song_file(path, idx):
+                    self._clear_song(idx)
+            else:
+                self._clear_song(idx)
+        self.after_tracks_changed()
         text = result.summary()
         dropped = result.stats["dropped"]
         if dropped and result.style == "balanced":
@@ -4535,16 +4570,18 @@ class App:
         eng = self.engine
         if eng.state == Engine.PAUSED:
             eng.toggle_pause()
-            return
+            return True
         if eng.state != Engine.IDLE:
-            return
+            return False
         err, warns = eng.preflight()
         if err:
             self.status(err, "error")
-            return
+            return False
         eng.loop = self.loop_var.get()
-        eng.start()
+        if not eng.start():
+            return False
         self.status("Playing. " + " ".join(warns), "warn" if warns else "ok")
+        return True
 
     def cmd_pause(self):
         self.engine.toggle_pause()
@@ -4690,7 +4727,14 @@ class App:
             if reason == "finished":
                 self.status("Finished.", "info")
                 if self.song_queue:
-                    self.root.after(100, self.play_next_queued)
+                    generation = self.engine.generation
+
+                    def advance_if_current():
+                        # Stop invalidates the run even if playback is already idle.
+                        if self.engine.generation == generation and self.engine.end_reason == "finished":
+                            self.play_next_queued()
+
+                    self.root.after(100, advance_if_current)
             elif reason == "failsafe":
                 self.status("Emergency stop: the mouse reached the screen corner.", "warn")
             elif reason.startswith("error"):
