@@ -95,11 +95,29 @@ THEME = {
 }
 PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b")  # player 4 yellow
 
-# colours you can pick for the program's accent (buttons, sliders, highlights)
+# Coordinated palettes for the app surfaces and controls.
 THEME_PRESETS = (
     ("Classic Purple", {"BG": "#100b18", "CARD": "#171020", "PANEL": "#21172d", "PANEL_DARK": "#0b0810",
                         "BORDER": "#3b2b4d", "ACCENT": "#b45cff", "ACCENT_SOFT": "#7f32bb",
                         "TEXT": "#f8f1ff", "MUTED": "#b6a6c8"}),
+    ("Red", {"BG": "#180b10", "CARD": "#241117", "PANEL": "#351923", "PANEL_DARK": "#10070a",
+             "BORDER": "#552832", "ACCENT": "#ff6575", "ACCENT_SOFT": "#c43a55",
+             "TEXT": "#fff2f3", "MUTED": "#d2aab0"}),
+    ("Orange", {"BG": "#1a100b", "CARD": "#28180f", "PANEL": "#392315", "PANEL_DARK": "#110a06",
+                "BORDER": "#5b3821", "ACCENT": "#ff9b50", "ACCENT_SOFT": "#c5622f",
+                "TEXT": "#fff5ea", "MUTED": "#d1b49c"}),
+    ("Yellow", {"BG": "#17150b", "CARD": "#24210f", "PANEL": "#353016", "PANEL_DARK": "#100e06",
+                "BORDER": "#514922", "ACCENT": "#e9cc55", "ACCENT_SOFT": "#b08e2c",
+                "TEXT": "#fffbea", "MUTED": "#c9c19a"}),
+    ("Green", {"BG": "#0d1710", "CARD": "#142319", "PANEL": "#1d3324", "PANEL_DARK": "#080f0a",
+               "BORDER": "#31523a", "ACCENT": "#59ce83", "ACCENT_SOFT": "#2c8e56",
+               "TEXT": "#f0fff4", "MUTED": "#abcab3"}),
+    ("Blue", {"BG": "#0b1320", "CARD": "#111e31", "PANEL": "#192d48", "PANEL_DARK": "#070d16",
+              "BORDER": "#2c4566", "ACCENT": "#65a9ff", "ACCENT_SOFT": "#3e71c0",
+              "TEXT": "#eff6ff", "MUTED": "#a9bad4"}),
+    ("Black & White", {"BG": "#080808", "CARD": "#121212", "PANEL": "#202020", "PANEL_DARK": "#030303",
+                       "BORDER": "#454545", "ACCENT": "#e6e6e6", "ACCENT_SOFT": "#888888",
+                       "TEXT": "#ffffff", "MUTED": "#b5b5b5"}),
     ("Ocean", {"BG": "#07151d", "CARD": "#0c202a", "PANEL": "#12313d", "PANEL_DARK": "#061018",
                "BORDER": "#245160", "ACCENT": "#32c6d5", "ACCENT_SOFT": "#167f91",
                "TEXT": "#e9fbff", "MUTED": "#a2c6ce"}),
@@ -124,8 +142,44 @@ THEME_PRESETS = (
     ("Rainbow", {"BG": "#10101b", "CARD": "#191929", "PANEL": "#24243a", "PANEL_DARK": "#0a0a13",
                  "BORDER": "#3c3a55", "ACCENT": "#ff628d", "ACCENT_SOFT": "#bd3e75",
                  "TEXT": "#fff5fb", "MUTED": "#c1b4c7"}),
+    ("Rose", {"BG": "#190e17", "CARD": "#261522", "PANEL": "#382033", "PANEL_DARK": "#100811",
+              "BORDER": "#593449", "ACCENT": "#f282bd", "ACCENT_SOFT": "#b84d8b",
+              "TEXT": "#fff3fa", "MUTED": "#d0afc2"}),
+    ("Aurora", {"BG": "#0a121b", "CARD": "#101e27", "PANEL": "#19303a", "PANEL_DARK": "#060c12",
+                "BORDER": "#2d4d55", "ACCENT": "#57d69a", "ACCENT_SOFT": "#2c987e",
+                "TEXT": "#edfff9", "MUTED": "#a9c8c0"}),
+    ("Ember", {"BG": "#190e0c", "CARD": "#271613", "PANEL": "#3b2119", "PANEL_DARK": "#100807",
+               "BORDER": "#5a3325", "ACCENT": "#ff8750", "ACCENT_SOFT": "#cc4d37",
+               "TEXT": "#fff4ec", "MUTED": "#d1b09e"}),
+    ("Storm", {"BG": "#10141a", "CARD": "#181f28", "PANEL": "#252f3c", "PANEL_DARK": "#090c11",
+               "BORDER": "#3a4958", "ACCENT": "#8bb8d7", "ACCENT_SOFT": "#527c9e",
+               "TEXT": "#f1f7fc", "MUTED": "#afbdc9"}),
+    ("Neon", {"BG": "#100a17", "CARD": "#1b1027", "PANEL": "#291638", "PANEL_DARK": "#09050d",
+              "BORDER": "#43285a", "ACCENT": "#f45cff", "ACCENT_SOFT": "#a82ebd",
+              "TEXT": "#fff2ff", "MUTED": "#c2a8cc"}),
+    ("Galaxy", {"BG": "#100d20", "CARD": "#19152f", "PANEL": "#252047", "PANEL_DARK": "#090714",
+                "BORDER": "#40376c", "ACCENT": "#a889ff", "ACCENT_SOFT": "#6954bd",
+                "TEXT": "#f6f2ff", "MUTED": "#bbb1d5"}),
 )
-RAINBOW_COLORS = ("#ff5b83", "#ff9c4a", "#f4d34e", "#54d68b", "#35c9cf", "#598cff", "#a46cff", "#ec62c6")
+ANIMATED_THEMES = {
+    "Rainbow": ("#ff5b83", "#ff9c4a", "#f4d34e", "#54d68b", "#35c9cf", "#598cff", "#a46cff", "#ec62c6"),
+    "Aurora": ("#55d88f", "#37d2c8", "#66b9ff", "#a279f2", "#55d88f"),
+    "Ember": ("#ffd166", "#ff994d", "#ff674d", "#db3e53", "#ff994d"),
+    "Storm": ("#91b6d2", "#d4e4ee", "#8298c2", "#597fa5", "#91b6d2"),
+    "Neon": ("#f45cff", "#42f5e9", "#c5ff4a", "#ff4f91", "#a65cff", "#f45cff"),
+    "Galaxy": ("#f480cf", "#aa84ff", "#637fff", "#50c8ed", "#b58cff", "#f480cf"),
+}
+PIANO_SKINS = {
+    "Classic": {"white": "#e4deee", "shade": "#c3b9d2", "black": "#16131c",
+                "lanes": ("#0b0910", "#0f0c15")},
+    "Ocean": {"white": "#d9f4f4", "shade": "#a8d5dc", "black": "#11252f",
+              "lanes": ("#071219", "#0c1b24")},
+    "Sunset": {"white": "#fff0df", "shade": "#ebc7aa", "black": "#351b23",
+               "lanes": ("#170d13", "#211018")},
+    "Monochrome": {"white": "#eeeeee", "shade": "#bdbdbd", "black": "#202020",
+                   "lanes": ("#090909", "#151515")},
+}
+
 
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
@@ -351,6 +405,7 @@ class Settings:
         "sort": "name",                    # song list order: name, newest, oldest, longest, shortest
         "accent": "#9b30ff",               # theme colour
         "theme_preset": "Classic Purple",
+        "piano_skin": "Classic",
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
@@ -1454,6 +1509,7 @@ def _tip_window(owner, content, x, y):
         return None
     tip = tk.Toplevel(owner)
     tip.overrideredirect(True)
+    tip.withdraw()
     try:
         tip.attributes("-topmost", True)
     except tk.TclError:
@@ -1466,7 +1522,13 @@ def _tip_window(owner, content, x, y):
         tk.Label(inner, text=detail, bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT_SMALL, wraplength=380,
                  justify="left").pack(anchor="w")
     tip.update_idletasks()
-    tip.geometry(f"+{int(x) + 14}+{int(y) + 18}")
+    x, y = int(x) + 14, int(y) + 18
+    try:
+        tip.geometry(f"+{x}+{y}")
+    except tk.TclError:
+        tip.geometry(f"+{max(8, owner.winfo_toplevel().winfo_rootx() + 8)}"
+                     f"+{max(8, owner.winfo_toplevel().winfo_rooty() + 8)}")
+    tip.deiconify()
     return tip
 
 
@@ -1810,6 +1872,15 @@ class PianoView(tk.Canvas):
         for pos_, rid in self.black_ids.items():
             hit = lit.get(("black", pos_))
             self.itemconfig(rid, fill=blend(self.BLACK, hit[1], 0.4 + 0.6 * hit[0]) if hit else self.BLACK)
+
+
+def apply_piano_skin(name):
+    skin = PIANO_SKINS.get(name, PIANO_SKINS["Classic"])
+    PianoView.WHITE = skin["white"]
+    PianoView.WHITE_SHADE = skin["shade"]
+    PianoView.BLACK = skin["black"]
+    PianoView.LANES = skin["lanes"]
+    return name if name in PIANO_SKINS else "Classic"
 
 
 class Knob(tk.Canvas):
@@ -2611,17 +2682,24 @@ class LibraryPanel(tk.Frame):
                                                font=FONT_BOLD, highlightthickness=0, cursor="hand2")
         self.favorite_filter.pack(side="right", padx=(6, 0))
         Tooltip(self.favorite_filter, ("Favorites only", "Show only songs and maps marked as favorites."))
-        Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)), self.filter_var, self._on_filter, padx=8).pack(side="right")
+        player_filter = Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)),
+                                  self.filter_var, self._on_filter, padx=8)
+        player_filter.pack(side="right")
+        Tooltip(player_filter, ("Player count", "Show all songs or only songs for the selected number of players."))
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(0, 6))
-        Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
-                  self.style_var, self._on_filter, padx=6).pack(side="left")
+        self.style_filter = Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
+                                      self.style_var, self._on_filter, padx=6)
+        self.style_filter.pack(side="left")
+        Tooltip(self.style_filter, ("Song style", "Filter songs by how their notes are split across players."))
         srow = tk.Frame(self, bg=THEME["CARD"]); srow.pack(fill="x", padx=12, pady=(0, 8))
         self.sort_var = tk.StringVar(value=app.settings["sort"] if app.settings["sort"] in SORT_KEYS else "name")
         self.sort_label = tk.StringVar(value=next(l for l, k in SORTS if k == self.sort_var.get()))
         box = ttk.Combobox(srow, textvariable=self.sort_label, state="readonly", width=8, values=[l for l, _ in SORTS], font=FONT)
         box.pack(side="right", padx=(6, 0))
         box.bind("<<ComboboxSelected>>", self._on_sort)
+        Tooltip(box, ("Sort songs", "Choose whether to sort the list by name, date, or duration."))
         self.entry = make_entry(srow, self.search, 10)
+        Tooltip(self.entry, ("Search songs", "Type part of a song name to filter the list."))
         self.entry.pack(side="left", fill="x", expand=True, ipady=3)
         self.entry.bind("<FocusIn>", self._focus_in)
         self.entry.bind("<FocusOut>", self._focus_out)
@@ -2630,7 +2708,7 @@ class LibraryPanel(tk.Frame):
         self._focus_out(None)
 
         self.tree = self._tree(("name", "len"),
-                               (("Name", 160, True), ("Length", 58, False)), 6)
+                               (("Name", 160, True), ("Length", 58, False)), 4)
         self.search.trace_add("write", lambda *a: self._fill())
         self.tree.bind("<Double-1>", lambda e: self._on_double(self.tree, e, self.items, self.app.open_entry))
         self.tree.bind("<Return>", lambda e: self._activate(self.tree, None, self.items, self.app.open_entry))
@@ -2640,12 +2718,12 @@ class LibraryPanel(tk.Frame):
                                   justify="left", wraplength=270)
         self.lbl_empty.pack(fill="x", padx=12, pady=(4, 0))
 
-        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(10, 6))
+        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
         tk.Label(head, text="Note maps", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
         new_map_btn = make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL)
         new_map_btn.pack(side="right")
         Tooltip(new_map_btn, ("New map", "Create and save a note map for the Growtopia window."))
-        self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 2)
+        self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 4)
         self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Button-3>", self._popup_map)
@@ -2653,15 +2731,19 @@ class LibraryPanel(tk.Frame):
                                                                else "Fixed screen position (old style)") if iid in self.map_items else "")
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(10, 12))
-        make_button(row, "Import MIDI", app.import_midi, "primary").pack(side="left", fill="x", expand=True)
+        import_btn = make_button(row, "Import MIDI", app.import_midi, "primary")
+        import_btn.pack(side="left", fill="x", expand=True)
+        Tooltip(import_btn, ("Import MIDI", "Choose a MIDI file, select a player count and style, then create the selected versions."))
         latest = make_button(row, "Latest", app.import_latest_midi, "secondary", font=FONT_SMALL, padx=10)
         latest.pack(side="left", padx=(6, 0), fill="y")
-        Tooltip(latest, ("Latest download", "Import the newest MIDI file in your Downloads folder"))
+        Tooltip(latest, ("Latest download", "Import the newest MIDI file in your Downloads folder."))
         self.menu = tk.Menu(self, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"], activebackground=THEME["ACCENT"],
                             activeforeground="#ffffff", font=FONT, bd=0)
 
     def _tree(self, cols, heads, height):
-        wrap = tk.Frame(self, bg=THEME["CARD"]); wrap.pack(fill="both", expand=True, padx=12)
+        wrap = tk.Frame(self, bg=THEME["CARD"], highlightthickness=1,
+                        highlightbackground=THEME["BORDER"])
+        wrap.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         tree = ttk.Treeview(wrap, columns=cols, show="headings", selectmode="browse", height=height, style="Lib.Treeview")
         for col, (title, w, stretch) in zip(cols, heads):
             tree.heading(col, text=title, anchor="w")
@@ -2669,7 +2751,7 @@ class LibraryPanel(tk.Frame):
         sb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        sb.pack(side="right", fill="y", padx=(5, 0), pady=2)
         return tree
 
     # ---- search box ----
@@ -2979,22 +3061,41 @@ class MidiImportDialog(tk.Toplevel):
             lbl = tk.Label(box, text="", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL, justify="left",
                            wraplength=390, anchor="w")
             lbl.pack(anchor="w", padx=(22, 0))
+            detail = " ".join(part for part in self.DESC[key] if part)
+            Tooltip(rb, (title, detail))
+            Tooltip(lbl, (title, detail))
             self.style_rows[key] = (rb, lbl)
 
         self.more_open = False
         self.btn_more = make_button(self, "More options  ▾", self._toggle_more, "ghost", font=FONT_SMALL)
         self.btn_more.pack(anchor="w", padx=14, pady=(10, 0))
+        Tooltip(self.btn_more, ("More options", "Change note spacing, timing tolerance, import speed, and drum-track handling. Leave these at their defaults unless the MIDI needs adjustment."))
         self.more = tk.Frame(self, bg=THEME["CARD"])
-        for r_, (label, var) in enumerate((("Smallest gap between one player's notes (seconds)", self.gap),
-                                           ("Allow a note to start late by up to (ms), Balanced only", self.shift),
-                                           ("Slow very fast parts down by up to (seconds), 0 = leave notes out", self.stretch),
-                                           ("Import speed (1.00 = original)", self.speed))):
-            tk.Label(self.more, text=label, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_SMALL,
-                     anchor="w").grid(row=r_, column=0, sticky="w", pady=3)
-            make_entry(self.more, var, 7).grid(row=r_, column=1, padx=(10, 0), pady=3)
-        tk.Checkbutton(self.more, text="Ignore drum tracks", variable=self.drums, bg=THEME["CARD"], fg=THEME["TEXT"],
-                       selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
-                       font=FONT_SMALL, highlightthickness=0).grid(row=4, column=0, sticky="w", pady=3)
+        more_fields = (
+            ("Smallest gap between one player's notes (seconds)", self.gap,
+             "Minimum delay between notes assigned to one player; a larger gap reduces missed clicks."),
+            ("Allow a note to start late by up to (ms), Balanced only", self.shift,
+             "Lets the Balanced style move a note slightly later to keep dense chords playable."),
+            ("Slow very fast parts down by up to (seconds), 0 = leave notes out", self.stretch,
+             "Adds time to extremely fast passages instead of dropping notes."),
+            ("Import speed (1.00 = original)", self.speed,
+             "Scales all imported note timings; 1.00 keeps the MIDI's original tempo."),
+        )
+        for r_, (label, var, detail) in enumerate(more_fields):
+            label_widget = tk.Label(self.more, text=label, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_SMALL,
+                                    anchor="w")
+            label_widget.grid(row=r_, column=0, sticky="w", pady=3)
+            Tooltip(label_widget, (label, detail))
+            entry = make_entry(self.more, var, 7)
+            entry.grid(row=r_, column=1, padx=(10, 0), pady=3)
+            Tooltip(entry, (label, detail))
+        self.ignore_drums = tk.Checkbutton(
+            self.more, text="Ignore drum tracks", variable=self.drums, bg=THEME["CARD"], fg=THEME["TEXT"],
+            selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+            font=FONT_SMALL, highlightthickness=0
+        )
+        self.ignore_drums.grid(row=4, column=0, sticky="w", pady=3)
+        Tooltip(self.ignore_drums, ("Ignore drum tracks", "Skip MIDI percussion tracks during conversion."))
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(12, 16), side="bottom")
         make_button(row, "Import", self._go, "primary").pack(side="left")
@@ -3101,6 +3202,7 @@ class App:
         self.settings = settings or Settings()
         if not apply_theme_preset(self.settings["theme_preset"]):
             apply_accent(self.settings["accent"])
+        self.settings["piano_skin"] = apply_piano_skin(self.settings["piano_skin"])
         root.configure(bg=THEME["BG"])
         root.minsize(520, 400)
         root.resizable(True, True)
@@ -3143,7 +3245,8 @@ class App:
         self._rebuilding = False
         self._toggles = []
         self._last_status = ("", "info")
-        self._rainbow_index, self._rainbow_next = 0, 0.0
+        self._rainbow_next = 0.0
+        self.piano_skin_var = tk.StringVar(value=self.settings["piano_skin"])
         self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
         self._setup_style()
         self._build_ui()
@@ -3313,7 +3416,7 @@ class App:
                                  delay=700)
         self.boxes_frame = tk.Frame(self.content_frame, bg=T["BG"], height=135)
         if self.show_player_boxes_var.get():
-            self.boxes_frame.pack(side="bottom", fill="x")
+            self.boxes_frame.pack(side="bottom", fill="x", pady=(10, 0))
         self.boxes = [PlayerBox(self.boxes_frame, self, tr) for tr in self.tracks]
 
         panel = tk.Frame(right, bg=T["CARD"], highlightthickness=1, highlightbackground=T["BORDER"])
@@ -3322,7 +3425,7 @@ class App:
         inner = tk.Frame(panel, bg=T["CARD"]); inner.pack(fill="x", padx=14, pady=(10, 2))
         inner.columnconfigure(0, weight=1)
         left_t = tk.Frame(inner, bg=T["CARD"]); left_t.grid(row=0, column=0, sticky="nsew")
-        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x")
+        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(anchor="center", pady=(0, 4))
         self.btn_start = make_button(r, "Start", self.cmd_start, "success", width=6)
         self.btn_start.pack(side="left")
         Tooltip(self.btn_start, ("Start", "Starts or resumes playback."))
@@ -3341,6 +3444,7 @@ class App:
         self.progress_var = tk.DoubleVar(value=0)
         self.progress_scale = ttk.Scale(r, from_=0, to=1, orient="horizontal", variable=self.progress_var, state="disabled")
         self.progress_scale.pack(side="left", fill="x", expand=True, padx=8)
+        Tooltip(self.progress_scale, ("Song position", "Drag the slider to seek, or use the piano to scroll through the song."))
         self.progress_scale.bind("<ButtonPress-1>", lambda e: setattr(self, "_seeking", True))
         self.progress_scale.bind("<ButtonRelease-1>", self._on_seek_release)
         self.lbl_total = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
@@ -3350,6 +3454,7 @@ class App:
         make_button(knob_box, "−", lambda: self.cmd_speed(-1), "secondary", font=FONT_BOLD, width=1, padx=7).pack(side="left")
         self.knob = Knob(knob_box, command=self._on_knob)
         self.knob.pack(side="left", padx=4)
+        Tooltip(self.knob, ("Playback speed", "Drag or scroll to change the tempo. Double-click to return to 1.00x."))
         make_button(knob_box, "+", lambda: self.cmd_speed(1), "secondary", font=FONT_BOLD, width=1, padx=7).pack(side="left")
         make_button(knob_box, "1x", lambda: self.set_tempo(1.0), "ghost", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
 
@@ -3378,7 +3483,7 @@ class App:
 
         if self.show_player_boxes_var.get():
             if not self.boxes_frame.winfo_manager():
-                self.boxes_frame.pack(side="bottom", fill="x")
+                self.boxes_frame.pack(side="bottom", fill="x", pady=(10, 0))
         elif self.boxes_frame.winfo_manager():
             self.boxes_frame.pack_forget()
 
@@ -3414,6 +3519,7 @@ class App:
             self._menu_help_menus.append(result)
             result.bind("<<MenuSelect>>", lambda e, target=result: self._show_menu_help(target))
             result.bind("<Unmap>", lambda e: self.root.after(120, self._hide_menu_help_when_closed))
+            result.bind("<Leave>", lambda e: self.root.after(180, self._hide_menu_help_when_closed), add="+")
             return result
 
         menu = make_menu(parent)
@@ -3499,21 +3605,30 @@ class App:
         action(files, "Open a song or note map…", lambda: self.open_files_dialog(None),
                "Choose song or note-map files to load.")
 
-        appearance = section("Appearance", "Change the Music Suite colors.")
-        theme = make_menu(appearance)
-        appearance.add_cascade(label="Color themes…", menu=theme, foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Color themes…"] = "Choose a seasonal accent theme or pick a custom color."
+        appearance = section("Appearance", "Choose coordinated colors or change the piano key colors.")
         for name, palette in THEME_PRESETS:
             label = f"●   {name}"
-            theme.add_command(label=label, foreground=palette["ACCENT"],
-                              command=lambda n=name: self.apply_theme(preset=n))
+            appearance.add_command(label=label, foreground=palette["ACCENT"],
+                                   command=lambda n=name: self.apply_theme(preset=n))
             self._menu_help[name] = (
-                f"Applies the animated {name.lower()} palette." if name == "Rainbow"
-                else f"Changes the app's background, panels, borders, and accent to the {name.lower()} palette."
+                f"Cycles the app's accent through the {name.lower()} colors."
+                if name in ANIMATED_THEMES else
+                f"Applies coordinated {name.lower()} colors to the app background, panels, borders, and controls."
             )
-        theme.add_separator()
-        action(theme, "Pick another color…", self.choose_custom_theme,
-               "Opens the color picker for a custom accent.")
+        appearance.add_separator()
+        action(appearance, "Pick another color…", self.choose_custom_theme,
+               "Choose a custom accent while keeping the current background palette.")
+        piano_menu = make_menu(appearance)
+        appearance.add_cascade(label="Piano key colors…", menu=piano_menu,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Piano key colors…"] = "Change the piano's natural keys, accidentals, and falling-note lanes."
+        for skin_name in PIANO_SKINS:
+            label = f"{skin_name} keys"
+            piano_menu.add_radiobutton(
+                label=label, value=skin_name, variable=self.piano_skin_var,
+                command=lambda n=skin_name: self.set_piano_skin(n)
+            )
+            self._menu_help[label] = f"Use the {skin_name.lower()} colors for the piano keys and note lanes."
 
         self._refresh_toggles()
         return menu
@@ -3580,6 +3695,7 @@ class App:
                 box_x = max(left + margin, min(box_x, left + width - actual_w - margin))
                 box_y = max(top + margin, min(box_y, top + height - actual_h - margin))
                 tip.geometry(f"+{box_x}+{box_y}")
+                tip.bind("<Leave>", lambda e: self.root.after(180, self._hide_menu_help_when_closed), add="+")
                 self._menu_help_tip = tip
         except tk.TclError:
             return
@@ -3600,12 +3716,24 @@ class App:
         self._menu_hover_key = None
 
     def _hide_menu_help_when_closed(self):
-        for menu in self._menu_help_menus:
-            try:
-                if menu.winfo_ismapped():
+        try:
+            x, y = self.root.winfo_pointerxy()
+            for menu in self._menu_help_menus:
+                try:
+                    if not menu.winfo_ismapped():
+                        continue
+                    left, top = menu.winfo_rootx(), menu.winfo_rooty()
+                    if left <= x <= left + menu.winfo_width() and top <= y <= top + menu.winfo_height():
+                        return
+                except tk.TclError:
+                    continue
+            tip = self._menu_help_tip
+            if tip is not None and tip.winfo_exists():
+                left, top = tip.winfo_rootx(), tip.winfo_rooty()
+                if left <= x <= left + tip.winfo_width() and top <= y <= top + tip.winfo_height():
                     return
-            except tk.TclError:
-                continue
+        except tk.TclError:
+            pass
         self._close_menu_help()
 
     def _show_main_menu(self):
@@ -3622,11 +3750,14 @@ class App:
                 pass
 
     # ---------- theme color ----------
-    def _animate_rainbow(self):
-        phase = time.monotonic() / 1.25
-        index = int(phase) % len(RAINBOW_COLORS)
+    def _animate_theme_colors(self):
+        colors = ANIMATED_THEMES.get(self.settings["theme_preset"])
+        if not colors:
+            return
+        phase = time.monotonic() / 1.5
+        index = int(phase) % len(colors)
         fraction = phase - int(phase)
-        color = blend(RAINBOW_COLORS[index], RAINBOW_COLORS[(index + 1) % len(RAINBOW_COLORS)], fraction)
+        color = blend(colors[index], colors[(index + 1) % len(colors)], fraction)
         apply_accent(color)
         try:
             style = ttk.Style(self.root)
@@ -3655,6 +3786,20 @@ class App:
             recolor(self.root)
         except tk.TclError:
             pass
+
+    def set_piano_skin(self, name):
+        if name not in PIANO_SKINS:
+            return
+        if self.engine.state != Engine.IDLE:
+            self.piano_skin_var.set(self.settings["piano_skin"])
+            self.status("Stop playback before changing the piano style.", "warn")
+            return
+        apply_piano_skin(name)
+        self.piano_skin_var.set(name)
+        self.settings["piano_skin"] = name
+        self.settings.save()
+        self._rebuilding = True
+        self.root.after(30, lambda: self.rebuild_ui("Piano style changed."))
 
     def apply_theme(self, color=None, preset=None):
         """Apply a complete named palette or a custom accent, then rebuild the window."""
@@ -3686,6 +3831,7 @@ class App:
             for w in list(self.root.winfo_children()):
                 if not isinstance(w, tk.Toplevel):
                     w.destroy()
+            self.root.configure(bg=THEME["BG"])
             self._setup_style()
             self._build_ui()
             self.set_players(self.players.get(), save=False)
@@ -4376,10 +4522,10 @@ class App:
                         break
                 except tk.TclError:
                     pass
-            if (self.settings["theme_preset"] == "Rainbow" and not menus_open
+            if (self.settings["theme_preset"] in ANIMATED_THEMES and not menus_open
                     and now >= self._rainbow_next):
                 self._rainbow_next = now + 0.16
-                self._animate_rainbow()
+                self._animate_theme_colors()
             if self.root.winfo_reqheight() > self.root.winfo_height() + 2:       # content grew: never clip it
                 self.fit_height()
             if state == Engine.IDLE and now - self._last_window_check > 3.0:
