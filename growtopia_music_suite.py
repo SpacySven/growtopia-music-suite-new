@@ -93,13 +93,126 @@ THEME = {
     "VIS_RECEPTOR": "#ffffff",
     "VIS_GLOW": "#ffcc00",
 }
-PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b")  # player 4 yellow
+PLAYER_COLOR_PALETTES = {
+    "Classic": ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b"),
+    "Ocean": ("#ff7b72", "#4da3ff", "#43d9c5", "#f4d35e"),
+    "Sunset": ("#ff5c70", "#ff9f43", "#8d6bff", "#ffe066"),
+    "Forest": ("#ff7961", "#57a5ff", "#62d68a", "#e7c96b"),
+    "Rainbow": ("#fa5478", "#ffba49", "#44c980", "#49a7ff"),
+    "Candy": ("#ff63ac", "#52d6df", "#af77ff", "#ffd55c"),
+    "High contrast": ("#ff365f", "#3188ff", "#35d17b", "#ffd62e"),
+    "Monochrome": ("#f2f2f2", "#bdbdbd", "#858585", "#4a4a4a"),
+}
+THEME_PLAYER_COLORS = {
+    "Classic Purple": PLAYER_COLOR_PALETTES["Classic"],
+    "Red": ("#ff6b78", "#ffb05e", "#d487ff", "#fff079"),
+    "Orange": ("#ff715f", "#ffd05a", "#70d9a0", "#64bcff"),
+    "Yellow": ("#ff7373", "#5a9cff", "#55c989", "#fff176"),
+    "Green": ("#ff7961", "#65a8ff", "#70d98f", "#f5d365"),
+    "Blue": ("#ff7184", "#70aaff", "#65d6bf", "#ffcf62"),
+    "Black & White": ("#ffffff", "#cfcfcf", "#929292", "#5a5a5a"),
+    "Ocean": PLAYER_COLOR_PALETTES["Ocean"],
+    "Christmas": ("#ff6470", "#58c983", "#fff0a6", "#73baff"),
+    "Midnight": ("#ff7192", "#7aa9ff", "#7ad8d0", "#d3b3ff"),
+    "Sunset": PLAYER_COLOR_PALETTES["Sunset"],
+    "Halloween": ("#ff8b3d", "#b58cff", "#70d09a", "#f3d16b"),
+    "Forest": PLAYER_COLOR_PALETTES["Forest"],
+    "Arctic": ("#ff7a86", "#65b9ff", "#68ded1", "#d4c5ff"),
+    "Rainbow": PLAYER_COLOR_PALETTES["Rainbow"],
+    "Rose": ("#ff73b9", "#8ba6ff", "#72d6bd", "#ffd176"),
+    "Aurora": ("#ff7ca3", "#63bfff", "#60df9a", "#c79cff"),
+    "Ember": ("#ff684f", "#ffb347", "#e77bb2", "#f7dc72"),
+    "Storm": ("#ff7a83", "#70b4e8", "#9aa7cf", "#e4d18c"),
+    "Neon": PLAYER_COLOR_PALETTES["Candy"],
+    "Galaxy": ("#fa75c9", "#a68cff", "#56c8f2", "#f6ca75"),
+}
+PLAYER_COLORS = PLAYER_COLOR_PALETTES["Classic"]  # player 4 yellow
 
-# colours you can pick for the program's accent (buttons, sliders, highlights)
+# Coordinated palettes for the app surfaces and controls.
 THEME_PRESETS = (
-    ("Purple", "#9b30ff"), ("Blue", "#3b82f6"), ("Cyan", "#0ea5c6"), ("Green", "#22a559"),
-    ("Orange", "#f07a1a"), ("Red", "#e5484d"), ("Pink", "#e2399a"), ("Gold", "#c99a06"),
+    ("Classic Purple", {"BG": "#100b18", "CARD": "#171020", "PANEL": "#21172d", "PANEL_DARK": "#0b0810",
+                        "BORDER": "#3b2b4d", "ACCENT": "#b45cff", "ACCENT_SOFT": "#7f32bb",
+                        "TEXT": "#f8f1ff", "MUTED": "#b6a6c8"}),
+    ("Red", {"BG": "#180b10", "CARD": "#241117", "PANEL": "#351923", "PANEL_DARK": "#10070a",
+             "BORDER": "#552832", "ACCENT": "#ff6575", "ACCENT_SOFT": "#c43a55",
+             "TEXT": "#fff2f3", "MUTED": "#d2aab0"}),
+    ("Orange", {"BG": "#1a100b", "CARD": "#28180f", "PANEL": "#392315", "PANEL_DARK": "#110a06",
+                "BORDER": "#5b3821", "ACCENT": "#ff9b50", "ACCENT_SOFT": "#c5622f",
+                "TEXT": "#fff5ea", "MUTED": "#d1b49c"}),
+    ("Yellow", {"BG": "#17150b", "CARD": "#24210f", "PANEL": "#353016", "PANEL_DARK": "#100e06",
+                "BORDER": "#514922", "ACCENT": "#e9cc55", "ACCENT_SOFT": "#b08e2c",
+                "TEXT": "#fffbea", "MUTED": "#c9c19a"}),
+    ("Green", {"BG": "#0d1710", "CARD": "#142319", "PANEL": "#1d3324", "PANEL_DARK": "#080f0a",
+               "BORDER": "#31523a", "ACCENT": "#59ce83", "ACCENT_SOFT": "#2c8e56",
+               "TEXT": "#f0fff4", "MUTED": "#abcab3"}),
+    ("Blue", {"BG": "#0b1320", "CARD": "#111e31", "PANEL": "#192d48", "PANEL_DARK": "#070d16",
+              "BORDER": "#2c4566", "ACCENT": "#65a9ff", "ACCENT_SOFT": "#3e71c0",
+              "TEXT": "#eff6ff", "MUTED": "#a9bad4"}),
+    ("Black & White", {"BG": "#080808", "CARD": "#121212", "PANEL": "#202020", "PANEL_DARK": "#030303",
+                       "BORDER": "#454545", "ACCENT": "#e6e6e6", "ACCENT_SOFT": "#888888",
+                       "TEXT": "#ffffff", "MUTED": "#b5b5b5"}),
+    ("Ocean", {"BG": "#07151d", "CARD": "#0c202a", "PANEL": "#12313d", "PANEL_DARK": "#061018",
+               "BORDER": "#245160", "ACCENT": "#32c6d5", "ACCENT_SOFT": "#167f91",
+               "TEXT": "#e9fbff", "MUTED": "#a2c6ce"}),
+    ("Christmas", {"BG": "#101713", "CARD": "#17241d", "PANEL": "#20352a", "PANEL_DARK": "#0b110d",
+                   "BORDER": "#355442", "ACCENT": "#e05b68", "ACCENT_SOFT": "#a93649",
+                   "TEXT": "#f5fff7", "MUTED": "#b7c9ba"}),
+    ("Midnight", {"BG": "#0a1020", "CARD": "#111b31", "PANEL": "#1a2945", "PANEL_DARK": "#070c17",
+                  "BORDER": "#2d4166", "ACCENT": "#6da9ff", "ACCENT_SOFT": "#386bc0",
+                  "TEXT": "#f0f5ff", "MUTED": "#a7b5d0"}),
+    ("Sunset", {"BG": "#1b1017", "CARD": "#29151d", "PANEL": "#3a1c25", "PANEL_DARK": "#120a10",
+                "BORDER": "#56303a", "ACCENT": "#ff8b67", "ACCENT_SOFT": "#c54f55",
+                "TEXT": "#fff4ed", "MUTED": "#d2aaa0"}),
+    ("Halloween", {"BG": "#15101a", "CARD": "#201725", "PANEL": "#2d2035", "PANEL_DARK": "#0e0a12",
+                   "BORDER": "#493452", "ACCENT": "#ff9b45", "ACCENT_SOFT": "#bd5d2f",
+                   "TEXT": "#fff5e8", "MUTED": "#c7b1c8"}),
+    ("Forest", {"BG": "#0c1713", "CARD": "#12231a", "PANEL": "#1c3225", "PANEL_DARK": "#08100c",
+                "BORDER": "#31513b", "ACCENT": "#58cb88", "ACCENT_SOFT": "#278451",
+                "TEXT": "#effff3", "MUTED": "#aac5b2"}),
+    ("Arctic", {"BG": "#0d1720", "CARD": "#14232e", "PANEL": "#1d3442", "PANEL_DARK": "#09121a",
+                "BORDER": "#355363", "ACCENT": "#8bd5ef", "ACCENT_SOFT": "#438eae",
+                "TEXT": "#f1fbff", "MUTED": "#b3c9d2"}),
+    ("Rainbow", {"BG": "#10101b", "CARD": "#191929", "PANEL": "#24243a", "PANEL_DARK": "#0a0a13",
+                 "BORDER": "#3c3a55", "ACCENT": "#ff628d", "ACCENT_SOFT": "#bd3e75",
+                 "TEXT": "#fff5fb", "MUTED": "#c1b4c7"}),
+    ("Rose", {"BG": "#190e17", "CARD": "#261522", "PANEL": "#382033", "PANEL_DARK": "#100811",
+              "BORDER": "#593449", "ACCENT": "#f282bd", "ACCENT_SOFT": "#b84d8b",
+              "TEXT": "#fff3fa", "MUTED": "#d0afc2"}),
+    ("Aurora", {"BG": "#0a121b", "CARD": "#101e27", "PANEL": "#19303a", "PANEL_DARK": "#060c12",
+                "BORDER": "#2d4d55", "ACCENT": "#57d69a", "ACCENT_SOFT": "#2c987e",
+                "TEXT": "#edfff9", "MUTED": "#a9c8c0"}),
+    ("Ember", {"BG": "#190e0c", "CARD": "#271613", "PANEL": "#3b2119", "PANEL_DARK": "#100807",
+               "BORDER": "#5a3325", "ACCENT": "#ff8750", "ACCENT_SOFT": "#cc4d37",
+               "TEXT": "#fff4ec", "MUTED": "#d1b09e"}),
+    ("Storm", {"BG": "#10141a", "CARD": "#181f28", "PANEL": "#252f3c", "PANEL_DARK": "#090c11",
+               "BORDER": "#3a4958", "ACCENT": "#8bb8d7", "ACCENT_SOFT": "#527c9e",
+               "TEXT": "#f1f7fc", "MUTED": "#afbdc9"}),
+    ("Neon", {"BG": "#100a17", "CARD": "#1b1027", "PANEL": "#291638", "PANEL_DARK": "#09050d",
+              "BORDER": "#43285a", "ACCENT": "#f45cff", "ACCENT_SOFT": "#a82ebd",
+              "TEXT": "#fff2ff", "MUTED": "#c2a8cc"}),
+    ("Galaxy", {"BG": "#100d20", "CARD": "#19152f", "PANEL": "#252047", "PANEL_DARK": "#090714",
+                "BORDER": "#40376c", "ACCENT": "#a889ff", "ACCENT_SOFT": "#6954bd",
+                "TEXT": "#f6f2ff", "MUTED": "#bbb1d5"}),
 )
+ANIMATED_THEMES = {
+    "Rainbow": ("#ff5b83", "#ff9c4a", "#f4d34e", "#54d68b", "#35c9cf", "#598cff", "#a46cff", "#ec62c6"),
+    "Aurora": ("#55d88f", "#37d2c8", "#66b9ff", "#a279f2", "#55d88f"),
+    "Ember": ("#ffd166", "#ff994d", "#ff674d", "#db3e53", "#ff994d"),
+    "Storm": ("#91b6d2", "#d4e4ee", "#8298c2", "#597fa5", "#91b6d2"),
+    "Neon": ("#f45cff", "#42f5e9", "#c5ff4a", "#ff4f91", "#a65cff", "#f45cff"),
+    "Galaxy": ("#f480cf", "#aa84ff", "#637fff", "#50c8ed", "#b58cff", "#f480cf"),
+}
+PIANO_SKINS = {
+    "Classic": {"white": "#e4deee", "shade": "#c3b9d2", "black": "#16131c",
+                "lanes": ("#0b0910", "#0f0c15")},
+    "Ocean": {"white": "#d9f4f4", "shade": "#a8d5dc", "black": "#11252f",
+              "lanes": ("#071219", "#0c1b24")},
+    "Sunset": {"white": "#fff0df", "shade": "#ebc7aa", "black": "#351b23",
+               "lanes": ("#170d13", "#211018")},
+    "Monochrome": {"white": "#eeeeee", "shade": "#bdbdbd", "black": "#202020",
+                   "lanes": ("#090909", "#151515")},
+}
+
 
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
@@ -201,6 +314,35 @@ def unique_group(folder, stem, n):
     return [folder / f"{name}_player{i}.json" for i in range(1, n + 1)]
 
 
+def variant_paths(folder, stem, parts, replace_same_name=False):
+    """Use the same name when every generated part is identical; otherwise add (2), (3), etc."""
+    folder = Path(folder)
+    count = len(parts)
+    suffix = ".json" if count == 1 else None
+    variant = 1
+    while True:
+        if variant == 1:
+            name = stem
+        else:
+            head, marker, tail = stem.rpartition(" [")
+            name = f"{head} ({variant}) [{tail}" if marker else f"{stem} ({variant})"
+        paths = ([folder / f"{name}.json"] if suffix else
+                 [folder / f"{name}_player{i}.json" for i in range(1, count + 1)])
+        exists = [path.is_file() for path in paths]
+        if not any(exists):
+            return paths
+        if all(exists):
+            try:
+                if all(json.loads(path.read_text(encoding="utf-8")) == part
+                       for path, part in zip(paths, parts)):
+                    return paths
+            except (OSError, ValueError, json.JSONDecodeError):
+                pass
+        if replace_same_name and any(exists):
+            return paths
+        variant += 1
+
+
 def safe_filename(name, fallback="untitled"):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
     return name or fallback
@@ -295,10 +437,19 @@ class Settings:
         "style_filter": "",                # song list: "", "balanced", "stacked" or "sequential"
         "sort": "name",                    # song list order: name, newest, oldest, longest, shortest
         "accent": "#9b30ff",               # theme colour
+        "theme_preset": "Classic Purple",
+        "custom_palette": {},
+        "piano_skin": "Classic",
+        "player_palette": "Classic",
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
         "favorites_only": False,           # show only starred songs and maps
+        "allow_song_delete": False,         # expose permanent song deletion in the library menu
+        "replace_same_name": False,          # replace different MIDI data at an existing generated name
+        "midi_generate_players": [1, 2, 3, 4], # player counts to generate when importing MIDI
+        "show_library": True,
+        "show_player_boxes": True,
     }
 
     def __init__(self, path=None):
@@ -322,6 +473,19 @@ class Settings:
         for k, default in self.DEFAULTS.items():
             if k in raw and type(raw[k]) is type(default):
                 self.data[k] = raw[k]
+        generated = raw.get("midi_generate_players")
+        if not isinstance(generated, list):
+            if raw.get("generate_all_player_versions") is False:
+                previous_count = raw.get("midi_players", 1)
+                generated = [previous_count] if type(previous_count) is int and previous_count in (1, 2, 3, 4) else [1]
+            else:
+                generated = [1, 2, 3, 4]
+        self.data["midi_generate_players"] = sorted(
+            {n for n in generated if type(n) is int and n in (1, 2, 3, 4)}
+        )
+        if not self.data["midi_generate_players"]:
+            self.data["midi_generate_players"] = [1]
+
         for key in ("last_song", "last_map"):
             vals = [v if isinstance(v, str) else "" for v in list(self.data.get(key, []))[:4]]
             self.data[key] = vals + [""] * (4 - len(vals))
@@ -541,6 +705,7 @@ def scan_library(roots, max_files=1500, max_bytes=3_000_000, max_depth=3):
 
 
 PLAYER_SUFFIX = re.compile(r"^(?P<base>.+)_player(?P<n>[1234])$", re.IGNORECASE)
+PLAYER_VARIANT_SUFFIX = re.compile(r"\s+\[[1-4]P\]", re.IGNORECASE)
 
 
 # ---------------------------
@@ -890,32 +1055,23 @@ def schedule_balanced(groups, players, min_gap, max_delay, stretch=0.0):
 
 
 def _arrange_stacked(groups, players, min_gap):
+    """Spread each chord across the available player tracks, from high voice to low."""
     parts = [[] for _ in range(players)]
     dropped = 0
     for t, notes in groups:
         pitches = sorted(p for p, _ in notes)
-        if players == 2:
-            if len(pitches) > 2:
-                dropped += len(pitches) - 2
-                pitches = [pitches[0], pitches[-1]]
-            if len(pitches) == 1:
-                parts[0].append((t, pitches[0]))
-            else:
-                low, high = pitches[0], pitches[-1]
-                parts[0].append((t, high))
-                parts[1].append((t, low - 12 if low - 12 >= MIDI_LOW else low))
-        else:
-            if len(pitches) == 1:
-                parts[0].append((t, pitches[0]))
-            elif len(pitches) == 2:
-                parts[0].append((t, pitches[-1]))
-                parts[2].append((t, pitches[0]))
-            else:
-                chosen = [pitches[0], pitches[len(pitches) // 2], pitches[-1]]
-                dropped += len(pitches) - 3
-                parts[0].append((t, chosen[2]))
-                parts[1].append((t, chosen[1]))
-                parts[2].append((t, chosen[0]))
+        if not pitches:
+            continue
+        voices = min(len(pitches), players)
+        if len(pitches) > voices:
+            dropped += len(pitches) - voices
+        if voices == 1:
+            parts[0].append((t, pitches[-1]))
+            continue
+        selected = [pitches[round(j * (len(pitches) - 1) / (voices - 1))] for j in range(voices)]
+        player_slots = sorted({round(j * (players - 1) / (voices - 1)) for j in range(voices)})
+        for pitch, player in zip(reversed(selected), player_slots):
+            parts[player].append((t, pitch))
     return parts, dropped
 
 
@@ -937,8 +1093,6 @@ def convert_midi(path, players=1, style="balanced", min_gap=None, ignore_drums=T
         raise ValueError("Players must be 1, 2, 3 or 4.")
     if style not in MIDI_STYLES:
         raise ValueError("Unknown style.")
-    if style == "sequential" and players == 1:
-        raise ValueError("'One by one' needs two or three players.")
     if min_gap is None:
         min_gap = 0.12 if players == 1 else 0.09
     raw = _midi_notes(path, ignore_drums, time_scale)
@@ -1277,7 +1431,9 @@ def _shade(hex_color, factor):
 
 def make_button(parent, text, command, kind="secondary", accent=None, width=None, font=FONT_BOLD, padx=12):
     """Flat button with hover. kind: primary | secondary | warn | ghost | success."""
+    rainbow_accent = accent is None
     accent = accent or THEME["ACCENT"]
+    current_kind = kind
 
     def look(k):
         return {
@@ -1296,10 +1452,20 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
     b._look = (bg, hover)
 
     def restyle(new_kind):
+        nonlocal current_kind
+        current_kind = new_kind
         nbg, nfg, nhover = look(new_kind)
         b._look = (nbg, nhover)
         b.config(bg=nbg, fg=nfg, activebackground=nhover, activeforeground=nfg)
+
+    def restyle_accent(new_accent):
+        nonlocal accent
+        if rainbow_accent:
+            accent = new_accent
+            restyle(current_kind)
+
     b.restyle = restyle
+    b.restyle_accent = restyle_accent
 
     def set_enabled(enabled, kind_when_enabled):
         b.config(state="normal" if enabled else "disabled")
@@ -1355,20 +1521,40 @@ def contrast_text(color):
 
 
 def apply_accent(color):
-    """Switch the theme colour. New widgets use it; the app rebuilds its window to show it."""
+    """Switch the accent while keeping the currently selected color palette."""
     c = fit_accent(color)
     THEME["ACCENT"] = c
     THEME["ACCENT_SOFT"] = _shade(c, 0.78)
     return c
 
 
+def apply_theme_preset(name):
+    """Apply a complete color palette. Returns False for custom or unknown themes."""
+    palette = next((colors for title, colors in THEME_PRESETS if title == name), None)
+    if palette is None:
+        return False
+    THEME.update(palette)
+    return True
+
+
+def apply_custom_palette(palette):
+    """Restore saved surface colors for the custom accent selection."""
+    if not isinstance(palette, dict):
+        return
+    for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED"):
+        color = palette.get(key)
+        if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            THEME[key] = color
+
+
 def _tip_window(owner, content, x, y):
-    """A small hover box. content is 'title' or ('title', 'details'). Returns the window (or None)."""
+    """Create a hover card near its target and keep it fully inside one monitor."""
     title, detail = content if isinstance(content, tuple) else (content, "")
     if not title:
         return None
     tip = tk.Toplevel(owner)
     tip.overrideredirect(True)
+    tip.withdraw()
     try:
         tip.attributes("-topmost", True)
     except tk.TclError:
@@ -1380,7 +1566,28 @@ def _tip_window(owner, content, x, y):
     if detail:
         tk.Label(inner, text=detail, bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT_SMALL, wraplength=380,
                  justify="left").pack(anchor="w")
-    tip.geometry(f"+{int(x) + 14}+{int(y) + 18}")
+    tip.update_idletasks()
+    width, height = tip.winfo_width(), tip.winfo_height()
+    x, y = int(x) + 14, int(y) + 18
+    monitors = monitor_rects(owner)
+    rect = next((r for r in monitors if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]), None)
+    if rect is None:
+        rect = min(monitors, key=lambda r: max(r[0] - x, 0, x - r[0] - r[2]) ** 2
+                   + max(r[1] - y, 0, y - r[1] - r[3]) ** 2)
+    left, top, screen_w, screen_h = rect
+    margin = 8
+    if x + width > left + screen_w - margin:
+        x -= width + 28
+    if y + height > top + screen_h - margin:
+        y -= height + 36
+    x = max(left + margin, min(x, left + screen_w - width - margin))
+    y = max(top + margin, min(y, top + screen_h - height - margin))
+    try:
+        tip.geometry(f"{x:+d}{y:+d}")
+    except tk.TclError:
+        tip.geometry(f"+{max(8, owner.winfo_toplevel().winfo_rootx() + 8)}"
+                     f"+{max(8, owner.winfo_toplevel().winfo_rooty() + 8)}")
+    tip.deiconify()
     return tip
 
 
@@ -1498,6 +1705,12 @@ class Segmented(tk.Frame):
         except tk.TclError:
             pass
 
+    def set_accent(self, accent):
+        self.accent = accent
+        for button in self.buttons.values():
+            button.config(selectcolor=accent)
+        self._refresh()
+
     def set_enabled(self, value, enabled):
         self.buttons[value].config(state="normal" if enabled else "disabled")
 
@@ -1553,7 +1766,7 @@ class PianoView(tk.Canvas):
 
     def __init__(self, parent, height=150):
         super().__init__(parent, width=420, height=height, bg=THEME["VIS_BG"], highlightthickness=1,
-                         highlightbackground=THEME["BORDER"], cursor="sb_v_double_arrow")
+                         highlightbackground=THEME["BORDER"], cursor="arrow")
         self.players = 1
         self.data = [([], []) for _ in range(4)]          # per player: sorted times, key slots
         self.colw, self.fall_h, self.key_h, self.black_h, self.note_h, self.pps = 30.0, 80, 46, 28, 8, 55.0
@@ -1641,7 +1854,8 @@ class PianoView(tk.Canvas):
             name = NATURALS[int(pos - 0.5)]
             self.create_text(cx, top + self.black_h - 8, text=f"{name[0].upper()}#{name[1:]}", fill="#e9e2f3",
                              font=("Segoe UI", 6 if cw < 44 else 7, "bold"))
-        self.create_line(0, self.fall_h + 1, w, self.fall_h + 1, fill=THEME["ACCENT"], width=2)
+        self.create_line(0, self.fall_h + 1, w, self.fall_h + 1, fill=THEME["ACCENT"], width=2,
+                         tags="theme-accent-line")
         if self.players > 1:                                           # which colour is which player
             x = w - 8
             for p in range(self.players - 1, -1, -1):
@@ -1717,6 +1931,25 @@ class PianoView(tk.Canvas):
         for pos_, rid in self.black_ids.items():
             hit = lit.get(("black", pos_))
             self.itemconfig(rid, fill=blend(self.BLACK, hit[1], 0.4 + 0.6 * hit[0]) if hit else self.BLACK)
+
+
+def apply_piano_skin(name):
+    skin = PIANO_SKINS.get(name, PIANO_SKINS["Classic"])
+    PianoView.WHITE = skin["white"]
+    PianoView.WHITE_SHADE = skin["shade"]
+    PianoView.BLACK = skin["black"]
+    PianoView.LANES = skin["lanes"]
+    return name if name in PIANO_SKINS else "Classic"
+
+
+def apply_player_palette(name, theme_name="Classic Purple"):
+    global PLAYER_COLORS
+    if name == "Match app theme":
+        PLAYER_COLORS = THEME_PLAYER_COLORS.get(theme_name, THEME_PLAYER_COLORS["Classic Purple"])
+        return name
+    name = name if name in PLAYER_COLOR_PALETTES else "Classic"
+    PLAYER_COLORS = PLAYER_COLOR_PALETTES[name]
+    return name
 
 
 class Knob(tk.Canvas):
@@ -2437,12 +2670,13 @@ def style_of(base):
 
 
 class SongEntry:
-    """One line in the song list: a single song, or all the parts of a 2 or 3 player song."""
+    """One line in the song list: a single song or grouped multi-player parts."""
     kind = "song"
 
     def __init__(self, base, parts):
         self.base = base                                # file name without _playerN
-        self.name = STYLE_TAG.sub("", base).strip() or base
+        display_base = STYLE_TAG.sub("", base).strip()
+        self.name = PLAYER_VARIANT_SUFFIX.sub("", display_base).strip() or display_base or base
         self.style = style_of(base)
         self.parts = dict(parts)                        # {player number (1-3): LibraryEntry}
         self.count = max(self.parts)
@@ -2517,17 +2751,24 @@ class LibraryPanel(tk.Frame):
                                                font=FONT_BOLD, highlightthickness=0, cursor="hand2")
         self.favorite_filter.pack(side="right", padx=(6, 0))
         Tooltip(self.favorite_filter, ("Favorites only", "Show only songs and maps marked as favorites."))
-        Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)), self.filter_var, self._on_filter, padx=8).pack(side="right")
+        player_filter = Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)),
+                                  self.filter_var, self._on_filter, padx=8)
+        player_filter.pack(side="right")
+        Tooltip(player_filter, ("Player count", "Show all songs or only songs for the selected number of players."))
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(0, 6))
-        Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
-                  self.style_var, self._on_filter, padx=6).pack(side="left")
+        self.style_filter = Segmented(row, (("Any style", ""), ("Balanced", "balanced"), ("Stacked", "stacked"), ("One by one", "sequential")),
+                                      self.style_var, self._on_filter, padx=6)
+        self.style_filter.pack(side="left")
+        Tooltip(self.style_filter, ("Song style", "Filter songs by how their notes are split across players."))
         srow = tk.Frame(self, bg=THEME["CARD"]); srow.pack(fill="x", padx=12, pady=(0, 8))
         self.sort_var = tk.StringVar(value=app.settings["sort"] if app.settings["sort"] in SORT_KEYS else "name")
         self.sort_label = tk.StringVar(value=next(l for l, k in SORTS if k == self.sort_var.get()))
         box = ttk.Combobox(srow, textvariable=self.sort_label, state="readonly", width=8, values=[l for l, _ in SORTS], font=FONT)
         box.pack(side="right", padx=(6, 0))
         box.bind("<<ComboboxSelected>>", self._on_sort)
+        Tooltip(box, ("Sort songs", "Choose whether to sort the list by name, date, or duration."))
         self.entry = make_entry(srow, self.search, 10)
+        Tooltip(self.entry, ("Search songs", "Type part of a song name to filter the list."))
         self.entry.pack(side="left", fill="x", expand=True, ipady=3)
         self.entry.bind("<FocusIn>", self._focus_in)
         self.entry.bind("<FocusOut>", self._focus_out)
@@ -2535,8 +2776,8 @@ class LibraryPanel(tk.Frame):
         self.entry.bind("<Escape>", lambda e: (self.search.set("") if not self._placeholder else None, self._focus_list()))
         self._focus_out(None)
 
-        self.tree = self._tree(("name", "players", "style", "len"),
-                               (("Name", 108, True), ("Players", 54, False), ("Style", 92, False), ("Length", 50, False)), 6)
+        self.tree = self._tree(("name", "len"),
+                               (("Name", 160, True), ("Length", 58, False)), 4)
         self.search.trace_add("write", lambda *a: self._fill())
         self.tree.bind("<Double-1>", lambda e: self._on_double(self.tree, e, self.items, self.app.open_entry))
         self.tree.bind("<Return>", lambda e: self._activate(self.tree, None, self.items, self.app.open_entry))
@@ -2546,10 +2787,12 @@ class LibraryPanel(tk.Frame):
                                   justify="left", wraplength=270)
         self.lbl_empty.pack(fill="x", padx=12, pady=(4, 0))
 
-        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(10, 6))
+        head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(12, 6))
         tk.Label(head, text="Note maps", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
-        make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL).pack(side="right")
-        self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 2)
+        new_map_btn = make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL)
+        new_map_btn.pack(side="right")
+        Tooltip(new_map_btn, ("New map", "Create and save a note map for the Growtopia window."))
+        self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 4)
         self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Button-3>", self._popup_map)
@@ -2557,15 +2800,19 @@ class LibraryPanel(tk.Frame):
                                                                else "Fixed screen position (old style)") if iid in self.map_items else "")
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=12, pady=(10, 12))
-        make_button(row, "Import MIDI", app.import_midi, "primary").pack(side="left", fill="x", expand=True)
+        import_btn = make_button(row, "Import MIDI", app.import_midi, "primary")
+        import_btn.pack(side="left", fill="x", expand=True)
+        Tooltip(import_btn, ("Import MIDI", "Choose a MIDI file, select a player count and style, then create the selected versions."))
         latest = make_button(row, "Latest", app.import_latest_midi, "secondary", font=FONT_SMALL, padx=10)
         latest.pack(side="left", padx=(6, 0), fill="y")
-        Tooltip(latest, ("Latest download", "Import the newest MIDI file in your Downloads folder"))
+        Tooltip(latest, ("Latest download", "Import the newest MIDI file in your Downloads folder."))
         self.menu = tk.Menu(self, tearoff=0, bg=THEME["PANEL"], fg=THEME["TEXT"], activebackground=THEME["ACCENT"],
                             activeforeground="#ffffff", font=FONT, bd=0)
 
     def _tree(self, cols, heads, height):
-        wrap = tk.Frame(self, bg=THEME["CARD"]); wrap.pack(fill="both", expand=True, padx=12)
+        wrap = tk.Frame(self, bg=THEME["CARD"], highlightthickness=1,
+                        highlightbackground=THEME["BORDER"])
+        wrap.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         tree = ttk.Treeview(wrap, columns=cols, show="headings", selectmode="browse", height=height, style="Lib.Treeview")
         for col, (title, w, stretch) in zip(cols, heads):
             tree.heading(col, text=title, anchor="w")
@@ -2573,7 +2820,7 @@ class LibraryPanel(tk.Frame):
         sb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        sb.pack(side="right", fill="y", padx=(5, 0), pady=2)
         return tree
 
     # ---- search box ----
@@ -2648,10 +2895,15 @@ class LibraryPanel(tk.Frame):
         shown = [(n, s) for n, s in enumerate(self.songs)
                  if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style) or (fav_only and not self._is_favorite(s)))]
         shown.sort(key=lambda ns: SORT_KEYS[order](ns[1]))
+        duplicate_index = {}
         for n, s in shown:
+            key = (s.name.casefold(), s.count, s.style)
+            duplicate_index[key] = duplicate_index.get(key, 0) + 1
+            occurrence = duplicate_index[key]
+            display_name = s.name if occurrence == 1 else f"{s.name} ({occurrence})"
             iid = f"s{n}"
             self.items[iid] = s
-            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + s.name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
+            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + display_name, fmt_time(s.duration)))
             if s is keep:
                 self.tree.selection_set(iid)
         if not self.songs:
@@ -2714,6 +2966,9 @@ class LibraryPanel(tk.Frame):
             return
         m = self.menu
         m.delete(0, "end")
+        m.add_command(label="Play next", command=lambda: self.app.queue_song(entry, next_up=True))
+        m.add_command(label="Add to queue", command=lambda: self.app.queue_song(entry))
+        m.add_separator()
         for i in range(4):
             m.add_command(label=f"Load into Player {i + 1}", command=lambda i=i: self.app.open_entry(entry, i))
         m.add_command(label=("★ Remove favorite" if self._is_favorite(entry) else "☆ Add to favorites"), command=lambda: self._toggle_favorite(entry))
@@ -2725,6 +2980,9 @@ class LibraryPanel(tk.Frame):
         sub.add_command(label="No style", command=lambda: self.app.mark_song_style(entry, ""))
         m.add_cascade(label="Mark as", menu=sub)
         m.add_command(label="Show in folder", command=lambda: open_in_explorer(entry.path))
+        if self.app.allow_song_delete_var.get():
+            m.add_separator()
+            m.add_command(label="Delete song…", command=lambda: self.app.delete_song(entry))
         m.tk_popup(event.x_root, event.y_root)
 
     def _popup_map(self, event):
@@ -2779,9 +3037,11 @@ class PlayerBox(tk.Frame):
         self.lbl_song.pack(fill="x", pady=(2, 0))
         self.lbl_meta = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
         self.lbl_meta.pack(fill="x")
-        self.lbl_map = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT)
+        self.lbl_map = tk.Label(body, text="", anchor="w", wraplength=150,
+                                bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT)
         self.lbl_map.pack(fill="x", pady=(4, 0))
-        self.lbl_window = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
+        self.lbl_window = tk.Label(body, text="", anchor="w", wraplength=150,
+                                   bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
         self.lbl_window.pack(fill="x", pady=(2, 0))
         self._window_text = ""
         Tooltip(self.lbl_song, lambda: (self.track.song_name, f"{len(self.track.song.events)} notes, {fmt_time(self.track.song.duration)}")
@@ -2820,7 +3080,7 @@ class PlayerBox(tk.Frame):
         total = len(tr.song.events) if tr.song else 0
         self.lbl_count.config(text=f"{tr.played}/{total}" if total else "")
 class MidiImportDialog(tk.Toplevel):
-    """Pick how many players and how the song is shared out, then import."""
+    """Choose a player count to open; Menu controls which player counts are generated."""
     DESC = {
         "balanced": ("Chords stay together and fast runs are shared between players.",
                      "Keeps the timing. Notes that cannot be clicked in time are left out."),
@@ -2838,7 +3098,9 @@ class MidiImportDialog(tk.Toplevel):
         self.resizable(False, False)
         self.transient(app.root)
         self.grab_set()
-        self.players = tk.IntVar(value=int(s["midi_players"]))
+        saved_counts = s["midi_generate_players"]
+        saved_open_count = int(s["midi_players"])
+        self.players = tk.IntVar(value=saved_open_count if saved_open_count in saved_counts else saved_counts[0])
         self.style = tk.StringVar(value=s["midi_style"] if s["midi_style"] in MIDI_STYLES else "balanced")
         self.gap_single, self.gap_multi = f"{s['midi_gap_single']:.2f}", f"{s['midi_gap_multi']:.2f}"
         self.gap = tk.StringVar()
@@ -2854,7 +3116,9 @@ class MidiImportDialog(tk.Toplevel):
                  fg=THEME["MUTED"], font=FONT_SMALL).pack(anchor="w", padx=18)
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(14, 0))
-        tk.Label(row, text="Players", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=7, anchor="w").pack(side="left")
+        tk.Label(row, text="Open after import", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=16, anchor="w").pack(side="left")
+        Tooltip(row, ("Menu > MIDI import > Player versions to save",
+                       "Select which versions to create. The Open after import count must also be selected."))
         Segmented(row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, self._players_changed, padx=14,
                   font=FONT).pack(side="left")
 
@@ -2869,22 +3133,41 @@ class MidiImportDialog(tk.Toplevel):
             lbl = tk.Label(box, text="", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL, justify="left",
                            wraplength=390, anchor="w")
             lbl.pack(anchor="w", padx=(22, 0))
+            detail = " ".join(part for part in self.DESC[key] if part)
+            Tooltip(rb, (title, detail))
+            Tooltip(lbl, (title, detail))
             self.style_rows[key] = (rb, lbl)
 
         self.more_open = False
         self.btn_more = make_button(self, "More options  ▾", self._toggle_more, "ghost", font=FONT_SMALL)
         self.btn_more.pack(anchor="w", padx=14, pady=(10, 0))
+        Tooltip(self.btn_more, ("More options", "Change note spacing, timing tolerance, import speed, and drum-track handling. Leave these at their defaults unless the MIDI needs adjustment."))
         self.more = tk.Frame(self, bg=THEME["CARD"])
-        for r_, (label, var) in enumerate((("Smallest gap between one player's notes (seconds)", self.gap),
-                                           ("Allow a note to start late by up to (ms), Balanced only", self.shift),
-                                           ("Slow very fast parts down by up to (seconds), 0 = leave notes out", self.stretch),
-                                           ("Import speed (1.00 = original)", self.speed))):
-            tk.Label(self.more, text=label, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_SMALL,
-                     anchor="w").grid(row=r_, column=0, sticky="w", pady=3)
-            make_entry(self.more, var, 7).grid(row=r_, column=1, padx=(10, 0), pady=3)
-        tk.Checkbutton(self.more, text="Ignore drum tracks", variable=self.drums, bg=THEME["CARD"], fg=THEME["TEXT"],
-                       selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
-                       font=FONT_SMALL, highlightthickness=0).grid(row=4, column=0, sticky="w", pady=3)
+        more_fields = (
+            ("Smallest gap between one player's notes (seconds)", self.gap,
+             "Minimum delay between notes assigned to one player; a larger gap reduces missed clicks."),
+            ("Allow a note to start late by up to (ms), Balanced only", self.shift,
+             "Lets the Balanced style move a note slightly later to keep dense chords playable."),
+            ("Slow very fast parts down by up to (seconds), 0 = leave notes out", self.stretch,
+             "Adds time to extremely fast passages instead of dropping notes."),
+            ("Import speed (1.00 = original)", self.speed,
+             "Scales all imported note timings; 1.00 keeps the MIDI's original tempo."),
+        )
+        for r_, (label, var, detail) in enumerate(more_fields):
+            label_widget = tk.Label(self.more, text=label, bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_SMALL,
+                                    anchor="w")
+            label_widget.grid(row=r_, column=0, sticky="w", pady=3)
+            Tooltip(label_widget, (label, detail))
+            entry = make_entry(self.more, var, 7)
+            entry.grid(row=r_, column=1, padx=(10, 0), pady=3)
+            Tooltip(entry, (label, detail))
+        self.ignore_drums = tk.Checkbutton(
+            self.more, text="Ignore drum tracks", variable=self.drums, bg=THEME["CARD"], fg=THEME["TEXT"],
+            selectcolor=THEME["PANEL"], activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+            font=FONT_SMALL, highlightthickness=0
+        )
+        self.ignore_drums.grid(row=4, column=0, sticky="w", pady=3)
+        Tooltip(self.ignore_drums, ("Ignore drum tracks", "Skip MIDI percussion tracks during conversion."))
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(12, 16), side="bottom")
         make_button(row, "Import", self._go, "primary").pack(side="left")
@@ -2916,12 +3199,10 @@ class MidiImportDialog(tk.Toplevel):
                 self.gap_multi = self.gap.get()
         self._shown_players = n
         self.gap.set(self.gap_single if n == 1 else self.gap_multi)
-        if n == 1 and self.style.get() == "sequential":
-            self.style.set("balanced")
         for key, (rb, lbl) in self.style_rows.items():
             first, single = self.DESC[key]
             lbl.config(text=single if (n == 1 and single) else first)
-            rb.config(state="disabled" if (key == "sequential" and n == 1) else "normal")
+            rb.config(state="normal")
 
     def _go(self):
         s, n = self.app.settings, int(self.players.get())
@@ -2942,31 +3223,65 @@ class MidiImportDialog(tk.Toplevel):
         s["midi_stretch"] = float(stretch)
         s.save()
         try:
-            res = convert_midi(self.path, n, style, gap_single if n == 1 else gap_multi, self.drums.get(),
-                               1.0 / speed, shift / 1000.0, stretch)
             songs, stem = self.app.songs_dir(), safe_filename(self.path.stem, "song")
-            if n == 1:
-                files = [unique_path(songs, stem)]
-            else:
-                files = unique_group(songs, f"{stem} - {STYLE_LABELS[style]}", n)
-            for f, part in zip(files, res.parts):
-                f.write_text(json.dumps(part, indent=2), encoding="utf-8")
+            variants = {}
+            backups = {}
+            counts_to_generate = tuple(self.app.settings["midi_generate_players"])
+            if n not in counts_to_generate:
+                messagebox.showwarning(
+                    "Choose a version to open",
+                    f"{n}P is not selected under Menu > MIDI import > Versions to save. "
+                    "Choose a selected count under Open after import, or enable that version in the Menu.",
+                    parent=self,
+                )
+                return
+            try:
+                for count in counts_to_generate:
+                    res = convert_midi(self.path, count, style, gap_single if count == 1 else gap_multi,
+                                       self.drums.get(), 1.0 / speed, shift / 1000.0, stretch)
+                    base = f"{stem} [{count}P] - {STYLE_LABELS[style]}"
+                    files = variant_paths(
+                        songs, base, res.parts, replace_same_name=self.app.replace_same_name_var.get()
+                    )
+                    variants[count] = (files, res)
+                # Preserve prior files until every generated file has been written.
+                for files, res in variants.values():
+                    for f, part in zip(files, res.parts):
+                        backups[f] = f.read_bytes() if f.exists() else None
+                        f.write_text(json.dumps(part, indent=2), encoding="utf-8")
+            except Exception:
+                for f, old_data in backups.items():
+                    try:
+                        if old_data is None:
+                            f.unlink(missing_ok=True)
+                        else:
+                            f.write_bytes(old_data)
+                    except OSError:
+                        pass
+                raise
+            files, res = variants[n]
         except Exception as e:
             messagebox.showerror("Could not import", str(e), parent=self)
             return
         self.destroy()
-        self.app.finish_import(files, res)
+        self.app.finish_import(files, res, generated_counts=counts_to_generate)
 
 
 class App:
     def __init__(self, root, settings=None):
         self.root = root
         root.title(APP_NAME)
+        self.settings = settings or Settings()
+        if not apply_theme_preset(self.settings["theme_preset"]):
+            apply_custom_palette(self.settings["custom_palette"])
+            apply_accent(self.settings["accent"])
+        self.settings["piano_skin"] = apply_piano_skin(self.settings["piano_skin"])
+        self.settings["player_palette"] = apply_player_palette(
+            self.settings["player_palette"], self.settings["theme_preset"])
         root.configure(bg=THEME["BG"])
-        root.minsize(700, 400)
+        root.minsize(520, 400)
         root.resizable(True, True)
 
-        self.settings = settings or Settings()
         self.library_dir = Path(self.settings["library_dir"] or default_library_dir())
         try:
             self.library_dir.mkdir(parents=True, exist_ok=True)
@@ -2975,19 +3290,31 @@ class App:
 
         self.engine = Engine()
         self.tracks = [Track(i) for i in range(4)]
+        self.song_queue = []
+        self._queue_window = None
+        self._queue_listbox = None
         self.cmd_q = queue.Queue()
         self.players = tk.IntVar(value=int(self.settings["players"]))
         self.loop_var = tk.BooleanVar(value=bool(self.settings["loop"]))
         self.topmost_var = tk.BooleanVar(value=bool(self.settings["topmost"]))
         self.hotkeys_var = tk.BooleanVar(value=bool(self.settings["hotkeys"]))
         self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
+        self.show_library_var = tk.BooleanVar(value=bool(self.settings["show_library"]))
+        self.show_player_boxes_var = tk.BooleanVar(value=bool(self.settings["show_player_boxes"]))
+        self.allow_song_delete_var = tk.BooleanVar(value=bool(self.settings["allow_song_delete"]))
+        self.replace_same_name_var = tk.BooleanVar(value=bool(self.settings["replace_same_name"]))
+        self.midi_generate_vars = {
+            count: tk.BooleanVar(value=count in self.settings["midi_generate_players"])
+            for count in (1, 2, 3, 4)
+        }
         self.hotkeys_on = self.hotkeys_var.get()
         self.calibrator = None
         self.maps = []
-        self._width, self._height, self._pos = 900, 0, ""
+        self._width, self._height, self._pos = 1100, 0, ""
         self._seeking = False
         self._last_state = Engine.IDLE
         self._last_window_check = 0.0
+        self._next_layout_check = 0.0
         self._last_piano = None
         self.tempo = snap_tempo(float(self.settings["tempo"]))
         self.engine.tempo = self.tempo
@@ -2997,7 +3324,9 @@ class App:
         self._rebuilding = False
         self._toggles = []
         self._last_status = ("", "info")
-        apply_accent(self.settings["accent"])
+        self._rainbow_next = 0.0
+        self.piano_skin_var = tk.StringVar(value=self.settings["piano_skin"])
+        self.player_palette_var = tk.StringVar(value=self.settings["player_palette"])
         self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
         self._setup_style()
         self._build_ui()
@@ -3075,70 +3404,131 @@ class App:
         try:
             self.root.update_idletasks()
             rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
-            self.root.minsize(rw, rh)
-            self.root.geometry(f"{max(self._width, rw)}x{max(self._height, rh)}{self._pos if initial else ''}")
+            # Fit the first launch to its controls, then allow the workspace to be
+            # resized below its natural width while the library keeps a steady width.
+            if initial:
+                self._width = max(self._width, rw)
+            self.root.minsize(520, rh)
+            self.root.geometry(f"{max(520, self._width)}x{max(self._height, rh)}{self._pos if initial else ''}")
         except tk.TclError:
             pass
 
     # ---------- layout ----------
     def _build_ui(self):
         T, root = THEME, self.root
-        header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=18, pady=(12, 8))
-        tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left")
-        self.menu_btn = tk.Menubutton(header, text="Menu", bg=T["PANEL"], fg=T["TEXT"], activebackground=T["BORDER"],
-                                      activeforeground=T["TEXT"], relief="flat", bd=0, padx=12, pady=4, font=FONT_BOLD,
-                                      cursor="hand2", direction="below")
-        self.menu_btn["menu"] = self._build_menu(self.menu_btn)
-        self.menu_btn.pack(side="right")
-        self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
-        self.instances_btn.pack(side="right", padx=(0, 12))
-        Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
-        self.remember_btn = make_button(header, "Save positions", self.remember_positions, "secondary", font=FONT_SMALL)
-        self.remember_btn.pack(side="right", padx=(0, 8))
-        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
-        Segmented(header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, lambda: self.set_players(self.players.get()),
-                  padx=14, font=FONT).pack(side="right", padx=(0, 12))
-        tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
+        header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=14, pady=(10, 8))
+        tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left", padx=(0, 10))
+
+        self.menu_btn = make_button(header, "Menu", self._show_main_menu, "secondary", font=FONT_SMALL, padx=10)
+        self.menu = self._build_menu(self.menu_btn)
+        Tooltip(self.menu_btn, ("Menu", "Settings, themes, and view options. Hover an option for a help box."))
+        self.menu_btn.pack(side="right", padx=(6, 0))
+
+        self.remember_btn = make_button(header, "Save positions", self.remember_positions,
+                                        "secondary", font=FONT_SMALL, padx=9)
+        Tooltip(self.remember_btn, ("Save positions", "Remembers where each Growtopia window is now."))
+        self.remember_btn.pack(side="right", padx=(6, 0))
+
+        self.arrange_btn = make_button(header, "Arrange", self.arrange_windows,
+                                       "secondary", font=FONT_SMALL, padx=9)
+        Tooltip(self.arrange_btn, ("Arrange windows", "Moves Growtopia windows back to their saved positions."))
+        self.arrange_btn.pack(side="right", padx=(6, 0))
+
+        self.open_instances_btn = make_button(header, "Open instances", self.open_instances_menu,
+                                              "secondary", font=FONT_SMALL, padx=9)
+        Tooltip(self.open_instances_btn, ("Open instances", "Choose to open 2, 3, or 4 Growtopia windows."))
+        self.open_instances_btn.pack(side="right", padx=(6, 0))
+
+        self.player_selector = Segmented(
+            header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
+            lambda: self.set_players(self.players.get()), padx=10, font=FONT_SMALL
+        )
+        self.player_selector.pack(side="right", padx=(6, 0))
+        Tooltip(self.player_selector, ("Players", "Choose how many players the suite will play and arrange windows for."))
+
         self.hotkey_switch = ToggleSwitch(header, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
-        self.hotkey_switch.pack(side="right", padx=(0, 22))
-        Tooltip(self.hotkey_switch, ("Hotkeys on / off",
-                                     "Off: 9, 8, 0, - and = do nothing, so you can type freely. F10 still stops a song."))
+        self.hotkey_switch.pack(side="right", padx=(6, 0))
+        Tooltip(self.hotkey_switch, ("Hotkeys", "Enable or disable global playback hotkeys."))
+
+        self.reset_layout_btn = make_button(header, "Reset layout", self.reset_view_layout,
+                                            "ghost", font=FONT_SMALL, padx=9)
+        self.reset_layout_btn.pack(side="right", padx=(6, 0))
+        Tooltip(self.reset_layout_btn, ("Reset layout", "Restores the library, piano, and player boxes to their default layout."))
+
+        self.player_boxes_btn = make_button(
+            header, "Hide players" if self.show_player_boxes_var.get() else "Show players",
+            self._toggle_player_boxes, "ghost", font=FONT_SMALL, padx=9
+        )
+        self.player_boxes_btn.pack(side="right", padx=(6, 0))
+        Tooltip(self.player_boxes_btn, lambda: (
+            "Hide player boxes" if self.show_player_boxes_var.get() else "Show player boxes",
+            "Hiding the player boxes gives the piano more space. The song and map library stays visible."
+        ))
+
+        self.library_toggle_btn = make_button(
+            header, "Hide library" if self.show_library_var.get() else "Show library",
+            self._toggle_library_visibility, "ghost", font=FONT_SMALL, padx=9
+        )
+        self.library_toggle_btn.pack(side="right", padx=(6, 0))
+        Tooltip(self.library_toggle_btn, lambda: (
+            "Hide library" if self.show_library_var.get() else "Show library",
+            "Hides or restores the song and note-map list."
+        ))
 
         body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
-        left = tk.Frame(body, bg=T["BG"]); left.pack(side="left", fill="y", padx=(0, 14))
+        left = tk.Frame(body, bg=T["BG"], width=300)
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
         self.library = LibraryPanel(left, self)
         self.library.pack(fill="both", expand=True)
+        right = tk.Frame(body, bg=T["BG"])
+        right.pack(side="left", fill="both", expand=True)
+        self.library_pane, self.right_pane = left, right
+        if not self.show_library_var.get():
+            left.pack_forget()
 
-        right = tk.Frame(body, bg=T["BG"]); right.pack(side="left", fill="both", expand=True)
-        self.piano = PianoView(right, height=150)
+        self.content_frame = tk.Frame(right, bg=T["BG"])
+        self.content_frame.pack(fill="both", expand=True, pady=(0, 8))
+        self.piano = PianoView(self.content_frame, height=180)
         self.piano.pack(fill="both", expand=True)
         self.piano.on_scrub = self.scrub
-        self.piano_tip = Tooltip(self.piano, ("Look through the song", "Scroll the mouse wheel (Shift = bigger steps) or drag up and down. "
-                                              "Pause first if it is playing."), delay=900)
-        self.boxes_frame = tk.Frame(right, bg=T["BG"]); self.boxes_frame.pack(fill="x", pady=(8, 8))
+        self.piano_tip = Tooltip(self.piano, ("Piano display", "Scroll or drag over the piano to follow the song."),
+                                 delay=700)
+        self.boxes_frame = tk.Frame(self.content_frame, bg=T["BG"], height=135)
+        if self.show_player_boxes_var.get():
+            self.boxes_frame.pack(side="bottom", fill="x", pady=(10, 0))
         self.boxes = [PlayerBox(self.boxes_frame, self, tr) for tr in self.tracks]
 
         panel = tk.Frame(right, bg=T["CARD"], highlightthickness=1, highlightbackground=T["BORDER"])
+        self.playback_panel = panel
         panel.pack(fill="x")
         inner = tk.Frame(panel, bg=T["CARD"]); inner.pack(fill="x", padx=14, pady=(10, 2))
         inner.columnconfigure(0, weight=1)
         left_t = tk.Frame(inner, bg=T["CARD"]); left_t.grid(row=0, column=0, sticky="nsew")
-        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x")
+        r = tk.Frame(left_t, bg=T["CARD"]); r.pack(anchor="w", pady=(0, 4))
         self.btn_start = make_button(r, "Start", self.cmd_start, "success", width=6)
         self.btn_start.pack(side="left")
+        Tooltip(self.btn_start, ("Start", "Starts or resumes playback."))
         self.btn_pause = make_button(r, "Pause", self.cmd_pause, "warn", width=6)
         self.btn_pause.pack(side="left", padx=6)
+        Tooltip(self.btn_pause, ("Pause", "Pauses playback; press again to resume."))
         self.btn_stop = make_button(r, "Stop", self.cmd_stop, "secondary", width=6)
         self.btn_stop.pack(side="left")
+        Tooltip(self.btn_stop, ("Stop", "Stops playback and resets the song position."))
         tk.Checkbutton(r, text="Loop", variable=self.loop_var, command=self._on_loop, bg=T["CARD"], fg=T["TEXT"],
                        selectcolor=T["PANEL"], activebackground=T["CARD"], activeforeground=T["TEXT"], font=FONT,
                        highlightthickness=0, cursor="hand2").pack(side="left", padx=12)
+        self.queue_btn = make_button(r, self._queue_button_text(), self.show_queue, "secondary",
+                                     font=FONT_SMALL, padx=8)
+        self.queue_btn.pack(side="left", padx=(4, 0))
+        Tooltip(self.queue_btn, ("Playlist queue", "Right-click a song to add it. The next queued song plays after the current song finishes."))
         r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x", pady=(14, 0))
         self.lbl_time = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
         self.lbl_time.pack(side="left")
         self.progress_var = tk.DoubleVar(value=0)
         self.progress_scale = ttk.Scale(r, from_=0, to=1, orient="horizontal", variable=self.progress_var, state="disabled")
         self.progress_scale.pack(side="left", fill="x", expand=True, padx=8)
+        Tooltip(self.progress_scale, ("Song position", "Drag the slider to seek, or use the piano to scroll through the song."))
         self.progress_scale.bind("<ButtonPress-1>", lambda e: setattr(self, "_seeking", True))
         self.progress_scale.bind("<ButtonRelease-1>", self._on_seek_release)
         self.lbl_total = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
@@ -3148,6 +3538,7 @@ class App:
         make_button(knob_box, "−", lambda: self.cmd_speed(-1), "secondary", font=FONT_BOLD, width=1, padx=7).pack(side="left")
         self.knob = Knob(knob_box, command=self._on_knob)
         self.knob.pack(side="left", padx=4)
+        Tooltip(self.knob, ("Playback speed", "Drag or scroll to change the tempo. Double-click to return to 1.00x."))
         make_button(knob_box, "+", lambda: self.cmd_speed(1), "secondary", font=FONT_BOLD, width=1, padx=7).pack(side="left")
         make_button(knob_box, "1x", lambda: self.set_tempo(1.0), "ghost", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
 
@@ -3158,67 +3549,310 @@ class App:
         tk.Label(right, text="9 start   8 pause   0 stop   - slower   = faster   F10 stops even with hotkeys off",
                  bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL, anchor="w").pack(fill="x", pady=(6, 0))
         self._update_controls(Engine.IDLE)
+        self._cache_accent_widgets()
+
+    def _toggle_library_visibility(self):
+        self.show_library_var.set(not self.show_library_var.get())
+        self._apply_view_visibility()
+
+    def _toggle_player_boxes(self):
+        self.show_player_boxes_var.set(not self.show_player_boxes_var.get())
+        self._apply_view_visibility()
+
+    def _apply_view_visibility(self):
+        if self.show_library_var.get():
+            if not self.library_pane.winfo_manager():
+                self.library_pane.pack(side="left", fill="y", before=self.right_pane)
+        elif self.library_pane.winfo_manager():
+            self.library_pane.pack_forget()
+
+        if self.show_player_boxes_var.get():
+            if not self.boxes_frame.winfo_manager():
+                self.boxes_frame.pack(side="bottom", fill="x", pady=(10, 0))
+        elif self.boxes_frame.winfo_manager():
+            self.boxes_frame.pack_forget()
+
+        self.settings["show_library"] = bool(self.show_library_var.get())
+        self.settings["show_player_boxes"] = bool(self.show_player_boxes_var.get())
+        self.settings.save()
+        self.library_toggle_btn.config(
+            text="Hide library" if self.show_library_var.get() else "Show library"
+        )
+        self.player_boxes_btn.config(
+            text="Hide players" if self.show_player_boxes_var.get() else "Show players"
+        )
+        self.fit_height()
+        self._refresh_toggles()
+
+    def reset_view_layout(self):
+        self.show_library_var.set(True)
+        self.show_player_boxes_var.set(True)
+        self._apply_view_visibility()
+        self._width = max(1100, self.root.winfo_reqwidth())
+        self.fit_height()
+        self.status("Layout reset to the default view.", "info")
 
     def _build_menu(self, parent):
         T = THEME
-        menu = tk.Menu(parent, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
-                       activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0, selectcolor=T["SUCCESS"])
+        self._menu_help, self._menu_help_menus = {}, []
+
+        def make_menu(owner):
+            result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg="#ffffff",
+                             activebackground=T["ACCENT"], activeforeground="#ffffff",
+                             font=FONT, bd=0, selectcolor=T["SUCCESS"])
+            self._menu_help_menus.append(result)
+            return result
+
+        menu = make_menu(parent)
         self._toggles = []
 
-        def toggle(text, var, command):
-            """An on/off entry. The state is written in the entry itself (green filled dot = on, hollow dot = off),
-            so it is readable on any background."""
-            last = menu.index("end")
+        def section(title, help_text):
+            child = make_menu(menu)
+            menu.add_cascade(label=title, menu=child, foreground="#ffffff", activeforeground="#ffffff")
+            self._menu_help[title] = help_text
+            return child
+
+        def action(target, label, command, help_text):
+            target.add_command(label=label, command=command)
+            self._menu_help[label] = help_text
+
+        def toggle(target, label, var, command, help_text):
+            """Add an on/off entry and describe it when the user hovers over it."""
+            last = target.index("end")
             idx = 0 if last is None else last + 1
 
             def flip():
                 var.set(not var.get())
                 command()
                 self._refresh_toggles()
-            menu.add_command(label=text, command=flip)
-            self._toggles.append((menu, idx, text, var))
-        toggle("Always on top", self.topmost_var, self._on_topmost)
-        toggle("Hotkeys (9 8 0 - =). F10 always stops", self.hotkeys_var, self._on_hotkeys_toggle)
-        toggle("Resize game windows to their map when starting", self.fixsize_var, self._on_fixsize)
-        menu.add_separator()
-        theme = tk.Menu(menu, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
-                        activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0)
-        for name, color in THEME_PRESETS:
-            theme.add_command(label=f"●   {name}", foreground=fit_accent(color), command=lambda c=color: self.apply_theme(c))
-        theme.add_separator()
-        theme.add_command(label="Pick another color…", command=self.choose_custom_theme)
-        menu.add_cascade(label="Theme color", menu=theme)
-        menu.add_separator()
-        menu.add_command(label="Arrange game windows", command=self.arrange_windows)
-        menu.add_command(label="Remember where the game windows are", command=self.remember_positions)
-        menu.add_separator()
-        menu.add_command(label="Open a song or note map file…", command=lambda: self.open_files_dialog(None))
-        menu.add_command(label="Change library folder…", command=self.choose_library)
-        menu.add_command(label="Open library folder", command=self.open_library_folder)
-        menu.add_command(label="Refresh library", command=self.refresh_library)
+
+            target.add_command(label=label, command=flip)
+            self._toggles.append((target, idx, label, var))
+            self._menu_help[label] = help_text
+
+        playback = section("Playback", "Playback preferences and keyboard controls.")
+        toggle(playback, "Keep Music Suite on top", self.topmost_var, self._on_topmost,
+               "Keeps the Music Suite above other windows.")
+        toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle,
+               "Lets the playback keys work while another window is focused.")
+
+        view = section("View", "Show or hide the song library and player boxes.")
+        toggle(view, "Show library panel", self.show_library_var, self._apply_view_visibility,
+               "Shows or hides the song and note-map lists.")
+        toggle(view, "Show player boxes", self.show_player_boxes_var, self._apply_view_visibility,
+               "Shows or hides the player song, map, and window details.")
+        action(view, "Reset layout", self.reset_view_layout,
+               "Shows the song library and player boxes again.")
+
+        windows = section("Game windows", "Arrange and open Growtopia game windows.")
+        toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize,
+               "Resizes a game window to match the note-map dimensions when playback starts.")
+        action(windows, "Open Growtopia instances…", self.open_instances_menu,
+               "Opens the launcher choices for 2, 3, or 4 game instances.")
+        action(windows, "Arrange windows", self.arrange_windows,
+               "Moves open Growtopia windows to their remembered positions.")
+        action(windows, "Remember current positions", self.remember_positions,
+               "Saves the current locations and sizes for Arrange windows.")
+
+        library = section("Library", "Manage the song and note-map library.")
+        action(library, "Open playlist queue", self.show_queue,
+               "View, reorder, remove, or start songs queued to play next.")
+        toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle,
+               "Adds a confirmed Delete song action to the song right-click menu.")
+        action(library, "Open library folder", self.open_library_folder,
+               "Opens the folder containing your songs and note maps.")
+        action(library, "Change library folder…", self.choose_library,
+               "Selects a different folder for songs and note maps.")
+        action(library, "Refresh library", self.refresh_library,
+               "Scans the library folder again for songs and note maps.")
+
+        midi = section("MIDI import", "Choose how MIDI files are saved as player versions.")
+        toggle(midi, "If a song name matches, replace it", self.replace_same_name_var,
+               self._on_midi_import_options,
+               "Overwrites the matching generated version when the MIDI data differs.")
+        versions = make_menu(midi)
+        midi.add_cascade(label="Player versions to save…", menu=versions, foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Player versions to save…"] = "Choose exactly which player-count versions an import creates."
+        versions.add_command(label="Open-after-import count must be selected", state="disabled")
+        self._menu_help["Open-after-import count must be selected"] = (
+            "The player count chosen in the MIDI dialog must be checked here too."
+        )
+        versions.add_separator()
+        for count in (1, 2, 3, 4):
+            label = f"{count} player{'s' if count != 1 else ''} ({count}P)"
+            toggle(versions, label, self.midi_generate_vars[count],
+                   lambda count=count: self._on_generated_player_toggle(count),
+                   f"Creates the {count}P version when importing MIDI.")
+
+        files = section("Files", "Open song or note-map files directly.")
+        action(files, "Open a song or note map…", lambda: self.open_files_dialog(None),
+               "Choose song or note-map files to load.")
+
+        appearance = section("Appearance", "Choose coordinated colors, piano-key style, or falling-note colors.")
+        solid_themes = make_menu(appearance)
+        appearance.add_cascade(label="Solid themes", menu=solid_themes,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Solid themes"] = "Choose a coordinated, non-animated color theme."
+        animated_themes = make_menu(appearance)
+        appearance.add_cascade(label="Animated themes", menu=animated_themes,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Animated themes"] = "Choose a theme that gently changes colors while the app is open."
+        for name, palette in THEME_PRESETS:
+            label = f"●   {name}"
+            target = animated_themes if name in ANIMATED_THEMES else solid_themes
+            target.add_command(label=label, foreground=palette["ACCENT"],
+                               command=lambda n=name: self.apply_theme(preset=n))
+            self._menu_help[name] = (
+                f"Gently cycles coordinated {name.lower()} colors across the app."
+                if name in ANIMATED_THEMES else
+                f"Applies coordinated {name.lower()} colors to the app background, panels, borders, and controls."
+            )
+        appearance.add_separator()
+        action(appearance, "Pick another color…", self.choose_custom_theme,
+               "Choose a custom accent while keeping the current background palette.")
+        piano_menu = make_menu(appearance)
+        appearance.add_cascade(label="Piano key colors…", menu=piano_menu,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Piano key colors…"] = "Change the natural and sharp keys plus the piano's background lanes."
+        for skin_name in PIANO_SKINS:
+            label = f"{skin_name} keys"
+            piano_menu.add_radiobutton(label=label, value=skin_name, variable=self.piano_skin_var,
+                                       command=lambda n=skin_name: self.set_piano_skin(n))
+            self._menu_help[label] = f"Use the {skin_name.lower()} colors for the piano keys and background."
+        note_menu = make_menu(appearance)
+        appearance.add_cascade(label="Falling-note colors…", menu=note_menu,
+                               foreground="#ffffff", activeforeground="#ffffff")
+        self._menu_help["Falling-note colors…"] = "Match the current app theme or choose a fixed player-color set."
+        note_menu.add_radiobutton(
+            label="Match app theme", value="Match app theme", variable=self.player_palette_var,
+            command=lambda: self.set_player_palette("Match app theme")
+        )
+        note_menu.add_separator()
+        for palette_name in PLAYER_COLOR_PALETTES:
+            note_menu.add_radiobutton(
+                label=f"{palette_name} (static)", value=palette_name, variable=self.player_palette_var,
+                command=lambda n=palette_name: self.set_player_palette(n)
+            )
+            self._menu_help[palette_name] = f"Use the fixed {palette_name.lower()} colors for falling notes and player labels."
+
         self._refresh_toggles()
         return menu
 
+    def _show_main_menu(self):
+        self.menu.tk_popup(self.menu_btn.winfo_rootx(),
+                           self.menu_btn.winfo_rooty() + self.menu_btn.winfo_height())
+
     def _refresh_toggles(self):
-        for menu, idx, text, var in self._toggles:
+        for target, idx, text, var in self._toggles:
             on = bool(var.get())
             try:
-                menu.entryconfigure(idx, label=f"{'●' if on else '○'}   {text}",
-                                    foreground=THEME["SUCCESS"] if on else THEME["TEXT"])
+                target.entryconfigure(idx, label=f"{'●' if on else '○'}   {text}",
+                                      foreground=THEME["SUCCESS"] if on else THEME["TEXT"])
             except tk.TclError:
                 pass
 
     # ---------- theme color ----------
-    def apply_theme(self, color):
-        """Change the accent colour of the whole program. The window is rebuilt (your songs, maps and settings stay)."""
+    def _cache_accent_widgets(self):
+        """Cache accent-aware widgets so animated themes don't scan the full UI on every update."""
+        self._accent_widgets = []
+
+        def collect(parent):
+            for widget in parent.winfo_children():
+                if isinstance(widget, tk.Menu):
+                    continue
+                if (callable(getattr(widget, "restyle_accent", None))
+                        or isinstance(widget, (Segmented, Knob, PianoView))):
+                    self._accent_widgets.append(widget)
+                collect(widget)
+
+        try:
+            collect(self.root)
+        except tk.TclError:
+            self._accent_widgets = []
+
+    def _animate_theme_colors(self):
+        colors = ANIMATED_THEMES.get(self.settings["theme_preset"])
+        if not colors:
+            return
+        phase = time.monotonic() / 1.5
+        index = int(phase) % len(colors)
+        fraction = phase - int(phase)
+        color = blend(colors[index], colors[(index + 1) % len(colors)], fraction)
+        apply_accent(color)
+        try:
+            style = ttk.Style(self.root)
+            style.configure("Horizontal.TScale", background=THEME["ACCENT"], lightcolor=THEME["ACCENT"],
+                            darkcolor=THEME["ACCENT_SOFT"])
+            style.map("Horizontal.TScale", background=[("active", THEME["ACCENT_SOFT"])])
+            style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
+                      foreground=[("selected", "#ffffff")])
+            for widget in self._accent_widgets:
+                try:
+                    if not widget.winfo_exists():
+                        continue
+                    method = getattr(widget, "restyle_accent", None)
+                    if method is not None:
+                        method(THEME["ACCENT"])
+                    if isinstance(widget, Segmented):
+                        widget.set_accent(THEME["ACCENT"])
+                    elif isinstance(widget, Knob):
+                        widget.accent = THEME["ACCENT"]
+                        widget._draw()
+                    elif isinstance(widget, PianoView):
+                        widget.itemconfig("theme-accent-line", fill=THEME["ACCENT"])
+                except tk.TclError:
+                    continue
+        except tk.TclError:
+            pass
+
+    def set_piano_skin(self, name):
+        if name not in PIANO_SKINS:
+            return
+        if self.engine.state != Engine.IDLE:
+            self.piano_skin_var.set(self.settings["piano_skin"])
+            self.status("Stop playback before changing the piano style.", "warn")
+            return
+        apply_piano_skin(name)
+        self.piano_skin_var.set(name)
+        self.settings["piano_skin"] = name
+        self.settings.save()
+        self._rebuilding = True
+        self.root.after(30, lambda: self.rebuild_ui("Piano style changed."))
+
+    def set_player_palette(self, name):
+        if name not in PLAYER_COLOR_PALETTES and name != "Match app theme":
+            return
+        if self.engine.state != Engine.IDLE:
+            self.player_palette_var.set(self.settings["player_palette"])
+            self.status("Stop playback before changing falling-note colors.", "warn")
+            return
+        apply_player_palette(name, self.settings["theme_preset"])
+        self.player_palette_var.set(name)
+        self.settings["player_palette"] = name
+        self.settings.save()
+        self._rebuilding = True
+        self.root.after(30, lambda: self.rebuild_ui("Falling-note colors changed."))
+
+    def apply_theme(self, color=None, preset=None):
+        """Apply a complete named palette or a custom accent, then rebuild the window."""
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback to change the theme color.", "warn")
             return
-        c = apply_accent(color)
+        if preset:
+            apply_theme_preset(preset)
+            c = THEME["ACCENT"]
+            self.settings["custom_palette"] = {}
+        else:
+            c = apply_accent(color or THEME["ACCENT"])
+            self.settings["custom_palette"] = {
+                key: THEME[key] for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED")
+            }
         self.settings["accent"] = c
+        self.settings["theme_preset"] = preset or "Custom"
+        apply_player_palette(self.settings["player_palette"], self.settings["theme_preset"])
         self.settings.save()
         self._rebuilding = True
-        self.root.after(30, lambda: self.rebuild_ui("Theme color changed."))
+        self.root.after(30, lambda: self.rebuild_ui("Theme changed."))
 
     def choose_custom_theme(self):
         res = colorchooser.askcolor(color=THEME["ACCENT"], parent=self.root, title="Theme color")
@@ -3233,6 +3867,7 @@ class App:
             for w in list(self.root.winfo_children()):
                 if not isinstance(w, tk.Toplevel):
                     w.destroy()
+            self.root.configure(bg=THEME["BG"])
             self._setup_style()
             self._build_ui()
             self.set_players(self.players.get(), save=False)
@@ -3471,6 +4106,47 @@ class App:
             text += " Old-style map: keep the game window where it was when you made it, or make a new one."
         self.status(text + miss, "warn" if (miss or not nm.relative) else "ok")
 
+    def delete_song(self, entry):
+        """Permanently remove a song variant and its player-part files after confirmation."""
+        if not self.allow_song_delete_var.get():
+            return
+        paths = list(entry.files().values())
+        if not paths:
+            return
+        files_text = "\n".join(f"• {path.name}" for path in paths)
+        if not messagebox.askyesno(
+            "Delete song?",
+            f"Permanently delete {entry.name!r} and its {len(paths)} file(s)?\n\n{files_text}",
+            parent=self.root,
+        ):
+            return
+        targets = {str(path.resolve()).casefold() for path in paths}
+        loaded_tracks = [
+            track for track in self.tracks
+            if track.song_path and str(track.song_path.resolve()).casefold() in targets
+        ]
+        if loaded_tracks:
+            self.engine.stop()
+        errors, deleted = [], set()
+        for path in paths:
+            try:
+                path.unlink(missing_ok=True)
+                deleted.add(str(path.resolve()).casefold())
+            except OSError as e:
+                errors.append(f"{path.name}: {e}")
+        self.settings["favorites"] = [p for p in self.settings["favorites"] if str(p).casefold() not in deleted]
+        self.settings["last_song"] = ["" if str(p).casefold() in deleted else p for p in self.settings["last_song"]]
+        for track in loaded_tracks:
+            track.song, track.song_path, track.song_name, track.played = None, None, "", 0
+        self.settings.save()
+        self.after_tracks_changed()
+        self.refresh_library()
+        if errors:
+            messagebox.showerror("Could not delete every song file", "\n".join(errors), parent=self.root)
+            self.status(f"Deleted {len(paths) - len(errors)} of {len(paths)} song files.", "warn")
+        else:
+            self.status(f"Deleted {entry.name}.", "ok")
+
     def mark_song_style(self, entry, style):
         """Right-click 'Mark as': put the style in the song's file name so the style filter can find it."""
         try:
@@ -3501,6 +4177,141 @@ class App:
         if any(t.song or t.notemap for t in self.tracks[: self.n_tracks()]):
             self.status("Restored your last session. Press Start (9) when the game is ready.", "info")
 
+    # ---------- playlist queue ----------
+    def _queue_button_text(self):
+        return f"Queue ({len(getattr(self, 'song_queue', ()))})"
+
+    def _refresh_queue_button(self):
+        button = getattr(self, "queue_btn", None)
+        if button is not None:
+            try:
+                button.config(text=self._queue_button_text())
+            except tk.TclError:
+                pass
+        self._refresh_queue_window()
+
+    def queue_song(self, entry, next_up=False):
+        if next_up:
+            self.song_queue.insert(0, entry)
+            message = f"Added {entry.name} to the front of the queue."
+        else:
+            self.song_queue.append(entry)
+            message = f"Added {entry.name} to the queue."
+        self._refresh_queue_button()
+        self.status(message, "ok")
+
+    def _refresh_queue_window(self):
+        box = self._queue_listbox
+        if box is None:
+            return
+        try:
+            if box.winfo_exists():
+                box.delete(0, "end")
+                for number, entry in enumerate(self.song_queue, 1):
+                    box.insert("end", f"{number:02d}.  {entry.name}  ·  {entry.count}P")
+        except tk.TclError:
+            self._queue_listbox = None
+
+    def show_queue(self):
+        window = self._queue_window
+        try:
+            if window is not None and window.winfo_exists():
+                window.deiconify()
+                window.lift()
+                self._refresh_queue_window()
+                return
+        except tk.TclError:
+            pass
+        window = tk.Toplevel(self.root)
+        self._queue_window = window
+        window.title("Playlist queue")
+        window.configure(bg=THEME["BG"])
+        window.transient(self.root)
+        window.geometry("430x360")
+        window.minsize(340, 260)
+        set_dark_titlebar(window)
+        tk.Label(window, text="Up next", bg=THEME["BG"], fg=THEME["TEXT"],
+                 font=FONT_BOLD, anchor="w").pack(fill="x", padx=14, pady=(14, 8))
+        body = tk.Frame(window, bg=THEME["PANEL"], highlightthickness=1,
+                        highlightbackground=THEME["BORDER"])
+        body.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+        self._queue_listbox = tk.Listbox(
+            body, bg=THEME["PANEL"], fg=THEME["TEXT"], selectbackground=THEME["ACCENT"],
+            selectforeground="#ffffff", font=FONT, relief="flat", borderwidth=0,
+            highlightthickness=0, activestyle="none"
+        )
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=self._queue_listbox.yview)
+        self._queue_listbox.configure(yscrollcommand=scrollbar.set)
+        self._queue_listbox.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        scrollbar.pack(side="right", fill="y", padx=(0, 6), pady=8)
+        buttons = tk.Frame(window, bg=THEME["BG"])
+        buttons.pack(fill="x", padx=14, pady=(0, 12))
+
+        def selected_index():
+            selected = self._queue_listbox.curselection()
+            return selected[0] if selected else None
+
+        def move_selected(step):
+            index = selected_index()
+            if index is None:
+                return
+            target = max(0, min(len(self.song_queue) - 1, index + step))
+            if target == index:
+                return
+            entry = self.song_queue.pop(index)
+            self.song_queue.insert(target, entry)
+            self._refresh_queue_button()
+            self._queue_listbox.selection_set(target)
+            self._queue_listbox.activate(target)
+
+        def remove_selected():
+            index = selected_index()
+            if index is not None:
+                self.song_queue.pop(index)
+                self._refresh_queue_button()
+
+        def play_selected():
+            index = selected_index()
+            if index is None:
+                return
+            if self.engine.state != Engine.IDLE:
+                self.status("Stop playback before starting a queued song.", "warn")
+                return
+            entry = self.song_queue.pop(index)
+            self._refresh_queue_button()
+            self._play_queued_entry(entry)
+
+        make_button(buttons, "Play selected", play_selected, "success", font=FONT_SMALL, padx=9).pack(side="left")
+        make_button(buttons, "↑", lambda: move_selected(-1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
+        make_button(buttons, "↓", lambda: move_selected(1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
+        make_button(buttons, "Remove", remove_selected, "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
+        make_button(buttons, "Clear", self.clear_queue, "ghost", font=FONT_SMALL, padx=8).pack(side="right")
+        window.bind("<Return>", lambda _e: play_selected())
+        window.protocol("WM_DELETE_WINDOW", window.withdraw)
+        self._refresh_queue_window()
+        self._cache_accent_widgets()
+
+    def clear_queue(self):
+        self.song_queue.clear()
+        self._refresh_queue_button()
+
+    def _play_queued_entry(self, entry):
+        if self.engine.state != Engine.IDLE:
+            self.status("Stop playback before starting a queued song.", "warn")
+            return
+        self.open_entry(entry)
+        self.cmd_start()
+        if self.engine.state == Engine.PLAYING:
+            self.status(f"Playing {entry.name} from the queue.", "ok")
+
+    def play_next_queued(self):
+        if not self.song_queue or self.engine.state != Engine.IDLE:
+            self._refresh_queue_button()
+            return
+        entry = self.song_queue.pop(0)
+        self._refresh_queue_button()
+        self._play_queued_entry(entry)
+
     # ---------- library ----------
     def refresh_library(self):
         try:
@@ -3530,8 +4341,8 @@ class App:
                        font=FONT, bd=0)
         for count in (2, 3, 4):
             menu.add_command(label=f"Open {count} instances", command=lambda n=count: self.launch_instances(n))
-        menu.tk_popup(self.instances_btn.winfo_rootx(),
-                      self.instances_btn.winfo_rooty() + self.instances_btn.winfo_height())
+        menu.tk_popup(self.open_instances_btn.winfo_rootx(),
+                      self.open_instances_btn.winfo_rooty() + self.open_instances_btn.winfo_height())
 
     def launch_instances(self, count):
         if not IS_WINDOWS:
@@ -3614,7 +4425,7 @@ class App:
             return
         self.import_midi(str(max(found, key=lambda p: p.stat().st_mtime)))
 
-    def finish_import(self, files, result):
+    def finish_import(self, files, result, generated_counts=()):
         self.refresh_library()
         n = len(files)
         self.set_players(n)
@@ -3624,6 +4435,8 @@ class App:
         dropped = result.stats["dropped"]
         if dropped and result.style == "balanced":
             text += " More options has a longer allowed shift."
+        if generated_counts:
+            text += " Saved player versions: " + ", ".join(f"{count}P" for count in generated_counts) + "."
         miss = "".join(self._missing_text(t) for t in self.tracks[:n])
         self.status(text + miss, "warn" if (dropped or miss) else "ok")
 
@@ -3723,6 +4536,23 @@ class App:
         self.settings["fix_size"] = self.engine.fix_size
         self.settings.save()
 
+    def _on_song_delete_toggle(self):
+        self.settings["allow_song_delete"] = bool(self.allow_song_delete_var.get())
+        self.settings.save()
+
+    def _on_midi_import_options(self):
+        self.settings["replace_same_name"] = bool(self.replace_same_name_var.get())
+        self.settings["midi_generate_players"] = [
+            count for count, var in self.midi_generate_vars.items() if var.get()
+        ]
+        self.settings.save()
+
+    def _on_generated_player_toggle(self, count):
+        if not any(var.get() for var in self.midi_generate_vars.values()):
+            self.midi_generate_vars[count].set(True)
+            self.status("Keep at least one player version selected.", "warn")
+        self._on_midi_import_options()
+
     def _on_hotkeys_toggle(self):
         self.hotkeys_on = self.hotkeys_var.get()
         self.settings["hotkeys"] = self.hotkeys_on
@@ -3814,6 +4644,8 @@ class App:
             reason = self.engine.end_reason
             if reason == "finished":
                 self.status("Finished.", "info")
+                if self.song_queue:
+                    self.root.after(100, self.play_next_queued)
             elif reason == "failsafe":
                 self.status("Emergency stop: the mouse reached the screen corner.", "warn")
             elif reason.startswith("error"):
@@ -3855,8 +4687,22 @@ class App:
             for box in self.boxes[: self.n_tracks()]:
                 box.tick(shown)
             now = time.monotonic()
-            if self.root.winfo_reqheight() > self.root.winfo_height() + 2:       # content grew: never clip it
-                self.fit_height()
+            if self.settings["theme_preset"] in ANIMATED_THEMES and now >= self._rainbow_next:
+                self._rainbow_next = now + 0.22
+                menus_open = False
+                for menu in getattr(self, "_menu_help_menus", ()):
+                    try:
+                        if menu.winfo_ismapped():
+                            menus_open = True
+                            break
+                    except tk.TclError:
+                        pass
+                if not menus_open:
+                    self._animate_theme_colors()
+            if now >= self._next_layout_check:
+                self._next_layout_check = now + 0.3
+                if self.root.winfo_reqheight() > self.root.winfo_height() + 2:  # content grew: never clip it
+                    self.fit_height()
             if state == Engine.IDLE and now - self._last_window_check > 3.0:
                 self._last_window_check = now
                 self.refresh_window_status()

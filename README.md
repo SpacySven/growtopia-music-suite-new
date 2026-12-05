@@ -1,56 +1,36 @@
 # Growtopia Music Suite
 
-Plays songs in Growtopia by clicking the notes on your keytar for you. It can run one to four players at once, each in its own game window.
+A Windows music player for playing songs in Growtopia with a keytar. Supports one to four players.
 
-Windows only.
+## Install
 
-## Installation
-
-1. Install Python from https://www.python.org/downloads/ and **tick "Add python.exe to PATH"** during install.
-2. Download this project (green **Code** button, then **Download ZIP**) and extract it.
+1. Install Python from [python.org](https://www.python.org/downloads/) and enable **Add python.exe to PATH**.
+2. Download and extract this repository.
 3. Double-click `install.bat`.
+4. Start `growtopia_music_suite.py`.
 
-To start the program, double-click `growtopia_music_suite.py`.
+## Use
 
-<details>
-<summary>Manual install</summary>
-
-```
-python -m pip install pyautogui pygetwindow keyboard pynput mido
-python growtopia_music_suite.py
-```
-
-</details>
-
----
-
-## First use
-
-Open Growtopia in windowed mode, equip your keytar, and zoom out. In the Music Suite, choose **New map**. The grid starts at 32 px, runs down, and orders its lanes flat, natural, sharp. Use **Play test scale** to check it; press **9** to start or **0** to stop the calibration test. Save the map when it lines up.
+Open Growtopia in windowed mode and equip your keytar. Choose **New map**, follow the steps, and save when the notes line up. Press **9** to test and **0** to stop.
 
 [GIF: creating a note map]
 
-Load a song from your library, or choose **Import MIDI**. MIDI imports support one to four players. Make sure each player has a note map, then press **Start**. Use **Save positions** to remember the current game window layout, then use **Arrange windows** to restore those positions and sizes.
+Choose **Import MIDI**, select the player count and style, then import. Generated player versions follow **Menu → MIDI import → Player versions to save**. Load a note map for each player, then press **Start**.
 
 [GIF: playing a song]
 
-Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
+Right-click a song to add it to the queue or choose **Play next**. The next queued song starts when the current one finishes. Use **Queue** by the playback controls to reorder, remove, or start a queued song.
 
-## Multiple Growtopia windows
+Use **Open instances** to launch 2, 3, or 4 Growtopia windows. Place `handle64.exe` and the PowerShell launcher beside the app; Windows will ask for administrator access.
 
-1. Download [Microsoft Sysinternals Handle](https://learn.microsoft.com/en-us/sysinternals/downloads/handle), extract `handle64.exe`, and put it beside the Music Suite and launcher files.
-2. Click **Open instances** in the Music Suite, or double-click `Launch-Growtopia-Instances.bat`.
-3. Choose **2**, **3**, or **4** and approve the administrator prompt.
-
-The launcher needs administrator access to manage Growtopia's mutex handles. It starts the game windows with normal desktop access so the Music Suite can control them.
+Right-click songs and maps to mark favorites. Use the **★** filter to show favorites. To delete songs, enable **Allow song deletion** in the menu first. **Appearance** has app themes, piano-key styles, and falling-note color sets.
 
 ## Hotkeys
 
 | Key | Action |
 | --- | --- |
-| `9` | Start or resume playback (or start the calibration test while map calibration is open) |
-| `8` | Pause |
-| `0` | Stop playback (or stop the calibration test while map calibration is open) |
+| `9` | Start or resume |
+| `8` | Pause or resume |
+| `0` | Stop |
 | `-` / `=` | Change speed |
 | `F10` | Emergency stop |
-
