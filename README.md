@@ -36,6 +36,8 @@ Load a song from your library, or choose **Import MIDI**. One import saves 1-, 2
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
+Right-click a song to delete it after enabling **Allow deleting songs** in **Menu**. The setting is off by default. Player-count variants created by one MIDI import are deleted together. Drag the divider between the library and player controls to resize the library, or widen the window to make more room for long song names. Song entries with the same displayed name get a `(2)`, `(3)`, and so on. When importing MIDI, an identical generated player version replaces its existing file; a different version is saved as a numbered copy.
+
 ## Multiple Growtopia windows
 
 1. Download [Microsoft Sysinternals Handle](https://learn.microsoft.com/en-us/sysinternals/downloads/handle), extract `handle64.exe`, and put it beside the Music Suite and launcher files.
