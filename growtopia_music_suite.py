@@ -97,8 +97,34 @@ PLAYER_COLOR_PALETTES = {
     "Classic": ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b"),
     "Ocean": ("#ff7b72", "#4da3ff", "#43d9c5", "#f4d35e"),
     "Sunset": ("#ff5c70", "#ff9f43", "#8d6bff", "#ffe066"),
-    "Neon": ("#ff4fd8", "#34d8ff", "#b4f542", "#ff9f43"),
+    "Forest": ("#ff7961", "#57a5ff", "#62d68a", "#e7c96b"),
+    "Rainbow": ("#fa5478", "#ffba49", "#44c980", "#49a7ff"),
+    "Candy": ("#ff63ac", "#52d6df", "#af77ff", "#ffd55c"),
+    "High contrast": ("#ff365f", "#3188ff", "#35d17b", "#ffd62e"),
     "Monochrome": ("#f2f2f2", "#bdbdbd", "#858585", "#4a4a4a"),
+}
+THEME_PLAYER_COLORS = {
+    "Classic Purple": PLAYER_COLOR_PALETTES["Classic"],
+    "Red": ("#ff6b78", "#ffb05e", "#d487ff", "#fff079"),
+    "Orange": ("#ff715f", "#ffd05a", "#70d9a0", "#64bcff"),
+    "Yellow": ("#ff7373", "#5a9cff", "#55c989", "#fff176"),
+    "Green": ("#ff7961", "#65a8ff", "#70d98f", "#f5d365"),
+    "Blue": ("#ff7184", "#70aaff", "#65d6bf", "#ffcf62"),
+    "Black & White": ("#ffffff", "#cfcfcf", "#929292", "#5a5a5a"),
+    "Ocean": PLAYER_COLOR_PALETTES["Ocean"],
+    "Christmas": ("#ff6470", "#58c983", "#fff0a6", "#73baff"),
+    "Midnight": ("#ff7192", "#7aa9ff", "#7ad8d0", "#d3b3ff"),
+    "Sunset": PLAYER_COLOR_PALETTES["Sunset"],
+    "Halloween": ("#ff8b3d", "#b58cff", "#70d09a", "#f3d16b"),
+    "Forest": PLAYER_COLOR_PALETTES["Forest"],
+    "Arctic": ("#ff7a86", "#65b9ff", "#68ded1", "#d4c5ff"),
+    "Rainbow": PLAYER_COLOR_PALETTES["Rainbow"],
+    "Rose": ("#ff73b9", "#8ba6ff", "#72d6bd", "#ffd176"),
+    "Aurora": ("#ff7ca3", "#63bfff", "#60df9a", "#c79cff"),
+    "Ember": ("#ff684f", "#ffb347", "#e77bb2", "#f7dc72"),
+    "Storm": ("#ff7a83", "#70b4e8", "#9aa7cf", "#e4d18c"),
+    "Neon": PLAYER_COLOR_PALETTES["Candy"],
+    "Galaxy": ("#fa75c9", "#a68cff", "#56c8f2", "#f6ca75"),
 }
 PLAYER_COLORS = PLAYER_COLOR_PALETTES["Classic"]  # player 4 yellow
 
@@ -1916,8 +1942,11 @@ def apply_piano_skin(name):
     return name if name in PIANO_SKINS else "Classic"
 
 
-def apply_player_palette(name):
+def apply_player_palette(name, theme_name="Classic Purple"):
     global PLAYER_COLORS
+    if name == "Match app theme":
+        PLAYER_COLORS = THEME_PLAYER_COLORS.get(theme_name, THEME_PLAYER_COLORS["Classic Purple"])
+        return name
     name = name if name in PLAYER_COLOR_PALETTES else "Classic"
     PLAYER_COLORS = PLAYER_COLOR_PALETTES[name]
     return name
@@ -3247,7 +3276,8 @@ class App:
             apply_custom_palette(self.settings["custom_palette"])
             apply_accent(self.settings["accent"])
         self.settings["piano_skin"] = apply_piano_skin(self.settings["piano_skin"])
-        self.settings["player_palette"] = apply_player_palette(self.settings["player_palette"])
+        self.settings["player_palette"] = apply_player_palette(
+            self.settings["player_palette"], self.settings["theme_preset"])
         root.configure(bg=THEME["BG"])
         root.minsize(520, 400)
         root.resizable(True, True)
@@ -3284,6 +3314,7 @@ class App:
         self._seeking = False
         self._last_state = Engine.IDLE
         self._last_window_check = 0.0
+        self._next_layout_check = 0.0
         self._last_piano = None
         self.tempo = snap_tempo(float(self.settings["tempo"]))
         self.engine.tempo = self.tempo
@@ -3518,6 +3549,7 @@ class App:
         tk.Label(right, text="9 start   8 pause   0 stop   - slower   = faster   F10 stops even with hotkeys off",
                  bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL, anchor="w").pack(fill="x", pady=(6, 0))
         self._update_controls(Engine.IDLE)
+        self._cache_accent_widgets()
 
     def _toggle_library_visibility(self):
         self.show_library_var.set(not self.show_library_var.get())
@@ -3563,17 +3595,12 @@ class App:
     def _build_menu(self, parent):
         T = THEME
         self._menu_help, self._menu_help_menus = {}, []
-        self._menu_help_tip, self._menu_help_job, self._menu_hover_key = None, None, None
-        self._menu_help_watch_job = None
 
         def make_menu(owner):
             result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg="#ffffff",
                              activebackground=T["ACCENT"], activeforeground="#ffffff",
                              font=FONT, bd=0, selectcolor=T["SUCCESS"])
             self._menu_help_menus.append(result)
-            result.bind("<<MenuSelect>>", lambda e, target=result: self._show_menu_help(target))
-            result.bind("<Unmap>", lambda e: self.root.after(120, self._hide_menu_help_when_closed))
-            result.bind("<Leave>", lambda e: self.root.after(180, self._hide_menu_help_when_closed), add="+")
             return result
 
         menu = make_menu(parent)
@@ -3695,138 +3722,21 @@ class App:
         note_menu = make_menu(appearance)
         appearance.add_cascade(label="Falling-note colors…", menu=note_menu,
                                foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Falling-note colors…"] = "Change the colors used for each player's falling notes."
+        self._menu_help["Falling-note colors…"] = "Match the current app theme or choose a fixed player-color set."
+        note_menu.add_radiobutton(
+            label="Match app theme", value="Match app theme", variable=self.player_palette_var,
+            command=lambda: self.set_player_palette("Match app theme")
+        )
+        note_menu.add_separator()
         for palette_name in PLAYER_COLOR_PALETTES:
-            note_menu.add_radiobutton(label=palette_name, value=palette_name, variable=self.player_palette_var,
-                                      command=lambda n=palette_name: self.set_player_palette(n))
-            self._menu_help[palette_name] = f"Use the {palette_name.lower()} colors for falling notes and player labels."
+            note_menu.add_radiobutton(
+                label=f"{palette_name} (static)", value=palette_name, variable=self.player_palette_var,
+                command=lambda n=palette_name: self.set_player_palette(n)
+            )
+            self._menu_help[palette_name] = f"Use the fixed {palette_name.lower()} colors for falling notes and player labels."
 
         self._refresh_toggles()
         return menu
-
-    def _show_menu_help(self, target):
-        try:
-            index = target.index("active")
-            if index is None:
-                return
-            label = target.entrycget(index, "label")
-        except tk.TclError:
-            return
-        clean_label = label.lstrip("●○ ").strip()
-        help_text = self._menu_help.get(clean_label)
-        key = (str(target), clean_label)
-        if not help_text:
-            self._close_menu_help()
-            return
-        if key == self._menu_hover_key:
-            return
-        self._close_menu_help()
-        self._menu_hover_key = key
-        self._menu_help_job = self.root.after(
-            350, lambda: self._open_menu_help_box(target, key, clean_label, help_text)
-        )
-
-    def _open_menu_help_box(self, target, key, title, detail):
-        self._menu_help_job = None
-        if key != self._menu_hover_key:
-            return
-        try:
-            active = target.index("active")
-            if active is None:
-                return
-            active_label = target.entrycget(active, "label").lstrip("●○ ").strip()
-            if active_label != title:
-                return
-            pointer_x, pointer_y = target.winfo_pointerxy()
-            monitors = monitor_rects(self.root)
-
-            def distance(rect):
-                left, top, width, height = rect
-                x = min(max(pointer_x, left), left + width)
-                y = min(max(pointer_y, top), top + height)
-                return (pointer_x - x) ** 2 + (pointer_y - y) ** 2
-
-            left, top, width, height = next(
-                (rect for rect in monitors
-                 if rect[0] <= pointer_x < rect[0] + rect[2] and rect[1] <= pointer_y < rect[1] + rect[3]),
-                min(monitors, key=distance),
-            )
-            menu_left = target.winfo_rootx()
-            menu_right = menu_left + target.winfo_width()
-            tip_width, margin = 420, 8
-            box_x = menu_right + margin
-            if box_x + tip_width > left + width - margin:
-                box_x = menu_left - tip_width - margin
-            box_x = max(left + margin, min(box_x, left + width - tip_width - margin))
-            box_y = max(top + margin, min(pointer_y, top + height - 180))
-            tip = _tip_window(self.root, (title, detail), box_x - 14, box_y - 18)
-            if tip is not None:
-                tip.update_idletasks()
-                actual_w, actual_h = tip.winfo_width(), tip.winfo_height()
-                box_x = max(left + margin, min(box_x, left + width - actual_w - margin))
-                box_y = max(top + margin, min(box_y, top + height - actual_h - margin))
-                tip.geometry(f"{box_x:+d}{box_y:+d}")
-                self._menu_help_tip = tip
-                self._menu_help_watch_job = self.root.after(160, self._watch_menu_help_pointer)
-        except tk.TclError:
-            return
-
-    def _close_menu_help(self):
-        if self._menu_help_job is not None:
-            try:
-                self.root.after_cancel(self._menu_help_job)
-            except tk.TclError:
-                pass
-            self._menu_help_job = None
-        if self._menu_help_watch_job is not None:
-            try:
-                self.root.after_cancel(self._menu_help_watch_job)
-            except tk.TclError:
-                pass
-            self._menu_help_watch_job = None
-        if self._menu_help_tip is not None:
-            try:
-                self._menu_help_tip.destroy()
-            except tk.TclError:
-                pass
-            self._menu_help_tip = None
-        self._menu_hover_key = None
-
-    def _menu_help_pointer_inside(self):
-        try:
-            x, y = self.root.winfo_pointerxy()
-            for menu in self._menu_help_menus:
-                try:
-                    if menu.winfo_ismapped():
-                        left, top = menu.winfo_rootx(), menu.winfo_rooty()
-                        if left <= x <= left + menu.winfo_width() and top <= y <= top + menu.winfo_height():
-                            return True
-                except tk.TclError:
-                    continue
-            tip = self._menu_help_tip
-            if tip is not None and tip.winfo_exists():
-                left, top = tip.winfo_rootx(), tip.winfo_rooty()
-                if left <= x <= left + tip.winfo_width() and top <= y <= top + tip.winfo_height():
-                    return True
-        except tk.TclError:
-            pass
-        return False
-
-    def _watch_menu_help_pointer(self):
-        self._menu_help_watch_job = None
-        if not self._menu_hover_key:
-            return
-        if self._menu_help_pointer_inside():
-            self._menu_help_watch_job = self.root.after(160, self._watch_menu_help_pointer)
-        else:
-            self._close_menu_help()
-
-    def _hide_menu_help_when_closed(self):
-        if self._menu_help_pointer_inside():
-            if self._menu_help_watch_job is None and self._menu_hover_key:
-                self._menu_help_watch_job = self.root.after(160, self._watch_menu_help_pointer)
-            return
-        self._close_menu_help()
 
     def _show_main_menu(self):
         self.menu.tk_popup(self.menu_btn.winfo_rootx(),
@@ -3842,6 +3752,24 @@ class App:
                 pass
 
     # ---------- theme color ----------
+    def _cache_accent_widgets(self):
+        """Cache accent-aware widgets so animated themes don't scan the full UI on every update."""
+        self._accent_widgets = []
+
+        def collect(parent):
+            for widget in parent.winfo_children():
+                if isinstance(widget, tk.Menu):
+                    continue
+                if (callable(getattr(widget, "restyle_accent", None))
+                        or isinstance(widget, (Segmented, Knob, PianoView))):
+                    self._accent_widgets.append(widget)
+                collect(widget)
+
+        try:
+            collect(self.root)
+        except tk.TclError:
+            self._accent_widgets = []
+
     def _animate_theme_colors(self):
         colors = ANIMATED_THEMES.get(self.settings["theme_preset"])
         if not colors:
@@ -3858,24 +3786,22 @@ class App:
             style.map("Horizontal.TScale", background=[("active", THEME["ACCENT_SOFT"])])
             style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
                       foreground=[("selected", "#ffffff")])
-
-            def recolor(parent):
-                for widget in parent.winfo_children():
-                    if isinstance(widget, tk.Menu):
+            for widget in self._accent_widgets:
+                try:
+                    if not widget.winfo_exists():
                         continue
                     method = getattr(widget, "restyle_accent", None)
                     if method is not None:
                         method(THEME["ACCENT"])
                     if isinstance(widget, Segmented):
                         widget.set_accent(THEME["ACCENT"])
-                    if isinstance(widget, Knob):
+                    elif isinstance(widget, Knob):
                         widget.accent = THEME["ACCENT"]
                         widget._draw()
-                    if isinstance(widget, PianoView):
+                    elif isinstance(widget, PianoView):
                         widget.itemconfig("theme-accent-line", fill=THEME["ACCENT"])
-                    recolor(widget)
-
-            recolor(self.root)
+                except tk.TclError:
+                    continue
         except tk.TclError:
             pass
 
@@ -3894,13 +3820,13 @@ class App:
         self.root.after(30, lambda: self.rebuild_ui("Piano style changed."))
 
     def set_player_palette(self, name):
-        if name not in PLAYER_COLOR_PALETTES:
+        if name not in PLAYER_COLOR_PALETTES and name != "Match app theme":
             return
         if self.engine.state != Engine.IDLE:
             self.player_palette_var.set(self.settings["player_palette"])
             self.status("Stop playback before changing falling-note colors.", "warn")
             return
-        apply_player_palette(name)
+        apply_player_palette(name, self.settings["theme_preset"])
         self.player_palette_var.set(name)
         self.settings["player_palette"] = name
         self.settings.save()
@@ -3912,7 +3838,6 @@ class App:
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback to change the theme color.", "warn")
             return
-        self._close_menu_help()
         if preset:
             apply_theme_preset(preset)
             c = THEME["ACCENT"]
@@ -3924,6 +3849,7 @@ class App:
             }
         self.settings["accent"] = c
         self.settings["theme_preset"] = preset or "Custom"
+        apply_player_palette(self.settings["player_palette"], self.settings["theme_preset"])
         self.settings.save()
         self._rebuilding = True
         self.root.after(30, lambda: self.rebuild_ui("Theme changed."))
@@ -4363,6 +4289,7 @@ class App:
         window.bind("<Return>", lambda _e: play_selected())
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
         self._refresh_queue_window()
+        self._cache_accent_widgets()
 
     def clear_queue(self):
         self.song_queue.clear()
@@ -4760,20 +4687,22 @@ class App:
             for box in self.boxes[: self.n_tracks()]:
                 box.tick(shown)
             now = time.monotonic()
-            menus_open = False
-            for menu in getattr(self, "_menu_help_menus", ()):
-                try:
-                    if menu.winfo_ismapped():
-                        menus_open = True
-                        break
-                except tk.TclError:
-                    pass
-            if (self.settings["theme_preset"] in ANIMATED_THEMES and not menus_open
-                    and now >= self._rainbow_next):
-                self._rainbow_next = now + 0.16
-                self._animate_theme_colors()
-            if self.root.winfo_reqheight() > self.root.winfo_height() + 2:       # content grew: never clip it
-                self.fit_height()
+            if self.settings["theme_preset"] in ANIMATED_THEMES and now >= self._rainbow_next:
+                self._rainbow_next = now + 0.22
+                menus_open = False
+                for menu in getattr(self, "_menu_help_menus", ()):
+                    try:
+                        if menu.winfo_ismapped():
+                            menus_open = True
+                            break
+                    except tk.TclError:
+                        pass
+                if not menus_open:
+                    self._animate_theme_colors()
+            if now >= self._next_layout_check:
+                self._next_layout_check = now + 0.3
+                if self.root.winfo_reqheight() > self.root.winfo_height() + 2:  # content grew: never clip it
+                    self.fit_height()
             if state == Engine.IDLE and now - self._last_window_check > 3.0:
                 self._last_window_check = now
                 self.refresh_window_status()
