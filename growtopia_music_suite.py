@@ -97,16 +97,35 @@ PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b")  # player 4 yellow
 
 # colours you can pick for the program's accent (buttons, sliders, highlights)
 THEME_PRESETS = (
-    ("Classic Purple", "#9b30ff"),
-    ("Ocean", "#078aa8"),
-    ("Christmas", "#d9364f"),
-    ("Police", "#2563eb"),
-    ("Rainbow", "#c026d3"),
-    ("Halloween", "#e87518"),
-    ("Sunset", "#dd5a84"),
-    ("Forest", "#218c55"),
-    ("Arctic", "#238fc7"),
+    ("Classic Purple", {"BG": "#100b18", "CARD": "#171020", "PANEL": "#21172d", "PANEL_DARK": "#0b0810",
+                        "BORDER": "#3b2b4d", "ACCENT": "#b45cff", "ACCENT_SOFT": "#7f32bb",
+                        "TEXT": "#f8f1ff", "MUTED": "#b6a6c8"}),
+    ("Ocean", {"BG": "#07151d", "CARD": "#0c202a", "PANEL": "#12313d", "PANEL_DARK": "#061018",
+               "BORDER": "#245160", "ACCENT": "#32c6d5", "ACCENT_SOFT": "#167f91",
+               "TEXT": "#e9fbff", "MUTED": "#a2c6ce"}),
+    ("Christmas", {"BG": "#101713", "CARD": "#17241d", "PANEL": "#20352a", "PANEL_DARK": "#0b110d",
+                   "BORDER": "#355442", "ACCENT": "#e05b68", "ACCENT_SOFT": "#a93649",
+                   "TEXT": "#f5fff7", "MUTED": "#b7c9ba"}),
+    ("Midnight", {"BG": "#0a1020", "CARD": "#111b31", "PANEL": "#1a2945", "PANEL_DARK": "#070c17",
+                  "BORDER": "#2d4166", "ACCENT": "#6da9ff", "ACCENT_SOFT": "#386bc0",
+                  "TEXT": "#f0f5ff", "MUTED": "#a7b5d0"}),
+    ("Sunset", {"BG": "#1b1017", "CARD": "#29151d", "PANEL": "#3a1c25", "PANEL_DARK": "#120a10",
+                "BORDER": "#56303a", "ACCENT": "#ff8b67", "ACCENT_SOFT": "#c54f55",
+                "TEXT": "#fff4ed", "MUTED": "#d2aaa0"}),
+    ("Halloween", {"BG": "#15101a", "CARD": "#201725", "PANEL": "#2d2035", "PANEL_DARK": "#0e0a12",
+                   "BORDER": "#493452", "ACCENT": "#ff9b45", "ACCENT_SOFT": "#bd5d2f",
+                   "TEXT": "#fff5e8", "MUTED": "#c7b1c8"}),
+    ("Forest", {"BG": "#0c1713", "CARD": "#12231a", "PANEL": "#1c3225", "PANEL_DARK": "#08100c",
+                "BORDER": "#31513b", "ACCENT": "#58cb88", "ACCENT_SOFT": "#278451",
+                "TEXT": "#effff3", "MUTED": "#aac5b2"}),
+    ("Arctic", {"BG": "#0d1720", "CARD": "#14232e", "PANEL": "#1d3442", "PANEL_DARK": "#09121a",
+                "BORDER": "#355363", "ACCENT": "#8bd5ef", "ACCENT_SOFT": "#438eae",
+                "TEXT": "#f1fbff", "MUTED": "#b3c9d2"}),
+    ("Rainbow", {"BG": "#10101b", "CARD": "#191929", "PANEL": "#24243a", "PANEL_DARK": "#0a0a13",
+                 "BORDER": "#3c3a55", "ACCENT": "#ff628d", "ACCENT_SOFT": "#bd3e75",
+                 "TEXT": "#fff5fb", "MUTED": "#c1b4c7"}),
 )
+RAINBOW_COLORS = ("#ff5b83", "#ff9c4a", "#f4d34e", "#54d68b", "#35c9cf", "#598cff", "#a46cff", "#ec62c6")
 
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
@@ -1325,7 +1344,9 @@ def _shade(hex_color, factor):
 
 def make_button(parent, text, command, kind="secondary", accent=None, width=None, font=FONT_BOLD, padx=12):
     """Flat button with hover. kind: primary | secondary | warn | ghost | success."""
+    rainbow_accent = accent is None
     accent = accent or THEME["ACCENT"]
+    current_kind = kind
 
     def look(k):
         return {
@@ -1344,10 +1365,20 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
     b._look = (bg, hover)
 
     def restyle(new_kind):
+        nonlocal current_kind
+        current_kind = new_kind
         nbg, nfg, nhover = look(new_kind)
         b._look = (nbg, nhover)
         b.config(bg=nbg, fg=nfg, activebackground=nhover, activeforeground=nfg)
+
+    def restyle_accent(new_accent):
+        nonlocal accent
+        if rainbow_accent:
+            accent = new_accent
+            restyle(current_kind)
+
     b.restyle = restyle
+    b.restyle_accent = restyle_accent
 
     def set_enabled(enabled, kind_when_enabled):
         b.config(state="normal" if enabled else "disabled")
@@ -1403,11 +1434,38 @@ def contrast_text(color):
 
 
 def apply_accent(color):
-    """Switch the theme colour. New widgets use it; the app rebuilds its window to show it."""
+    """Switch the accent while keeping the currently selected color palette."""
     c = fit_accent(color)
     THEME["ACCENT"] = c
     THEME["ACCENT_SOFT"] = _shade(c, 0.78)
     return c
+
+
+def apply_theme_preset(name):
+    """Apply a complete color palette. Returns False for custom or unknown themes."""
+    palette = next((colors for title, colors in THEME_PRESETS if title == name), None)
+    if palette is None:
+        return False
+    THEME.update(palette)
+    return True
+
+
+def _place_tooltip(tip, x, y):
+    """Place a hover window in virtual-desktop coordinates, including left-side monitors."""
+    x, y = int(x), int(y)
+    try:
+        user32 = ctypes.windll.user32
+        user32.SetWindowPos.argtypes = (
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, ctypes.c_uint
+        )
+        user32.SetWindowPos.restype = ctypes.c_int
+        user32.SetWindowPos(tip.winfo_id(), ctypes.c_void_p(-1), x, y, 0, 0, 0x0011)
+    except Exception:
+        try:
+            tip.geometry(f"+{x}+{y}")
+        except tk.TclError:
+            pass
 
 
 def _tip_window(owner, content, x, y):
@@ -1428,7 +1486,10 @@ def _tip_window(owner, content, x, y):
     if detail:
         tk.Label(inner, text=detail, bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT_SMALL, wraplength=380,
                  justify="left").pack(anchor="w")
-    tip.geometry(f"+{int(x) + 14}+{int(y) + 18}")
+    tip.withdraw()
+    tip.update_idletasks()
+    _place_tooltip(tip, int(x) + 14, int(y) + 18)
+    tip.deiconify()
     return tip
 
 
@@ -1545,6 +1606,12 @@ class Segmented(tk.Frame):
                          activeforeground=contrast_text(self.accent) if value == now else THEME["TEXT"])
         except tk.TclError:
             pass
+
+    def set_accent(self, accent):
+        self.accent = accent
+        for button in self.buttons.values():
+            button.config(selectcolor=accent)
+        self._refresh()
 
     def set_enabled(self, value, enabled):
         self.buttons[value].config(state="normal" if enabled else "disabled")
@@ -1689,7 +1756,8 @@ class PianoView(tk.Canvas):
             name = NATURALS[int(pos - 0.5)]
             self.create_text(cx, top + self.black_h - 8, text=f"{name[0].upper()}#{name[1:]}", fill="#e9e2f3",
                              font=("Segoe UI", 6 if cw < 44 else 7, "bold"))
-        self.create_line(0, self.fall_h + 1, w, self.fall_h + 1, fill=THEME["ACCENT"], width=2)
+        self.create_line(0, self.fall_h + 1, w, self.fall_h + 1, fill=THEME["ACCENT"], width=2,
+                         tags="theme-accent-line")
         if self.players > 1:                                           # which colour is which player
             x = w - 8
             for p in range(self.players - 1, -1, -1):
@@ -2584,8 +2652,8 @@ class LibraryPanel(tk.Frame):
         self.entry.bind("<Escape>", lambda e: (self.search.set("") if not self._placeholder else None, self._focus_list()))
         self._focus_out(None)
 
-        self.tree = self._tree(("name", "players", "style", "len"),
-                               (("Name", 108, True), ("Players", 54, False), ("Style", 92, False), ("Length", 50, False)), 6)
+        self.tree = self._tree(("name", "len"),
+                               (("Name", 160, True), ("Length", 58, False)), 6)
         self.search.trace_add("write", lambda *a: self._fill())
         self.tree.bind("<Double-1>", lambda e: self._on_double(self.tree, e, self.items, self.app.open_entry))
         self.tree.bind("<Return>", lambda e: self._activate(self.tree, None, self.items, self.app.open_entry))
@@ -2597,7 +2665,9 @@ class LibraryPanel(tk.Frame):
 
         head = tk.Frame(self, bg=THEME["CARD"]); head.pack(fill="x", padx=12, pady=(10, 6))
         tk.Label(head, text="Note maps", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD).pack(side="left")
-        make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL).pack(side="right")
+        new_map_btn = make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL)
+        new_map_btn.pack(side="right")
+        Tooltip(new_map_btn, ("New map", "Create and save a note map for the Growtopia window."))
         self.map_tree = self._tree(("name", "type"), (("Name", 160, True), ("Type", 110, False)), 2)
         self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
@@ -2705,7 +2775,7 @@ class LibraryPanel(tk.Frame):
             display_name = s.name if occurrence == 1 else f"{s.name} ({occurrence})"
             iid = f"s{n}"
             self.items[iid] = s
-            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + display_name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
+            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + display_name, fmt_time(s.duration)))
             if s is keep:
                 self.tree.selection_set(iid)
         if not self.songs:
@@ -3051,11 +3121,13 @@ class App:
     def __init__(self, root, settings=None):
         self.root = root
         root.title(APP_NAME)
+        self.settings = settings or Settings()
+        if not apply_theme_preset(self.settings["theme_preset"]):
+            apply_accent(self.settings["accent"])
         root.configure(bg=THEME["BG"])
         root.minsize(520, 400)
         root.resizable(True, True)
 
-        self.settings = settings or Settings()
         self.library_dir = Path(self.settings["library_dir"] or default_library_dir())
         try:
             self.library_dir.mkdir(parents=True, exist_ok=True)
@@ -3095,7 +3167,7 @@ class App:
         self._rebuilding = False
         self._toggles = []
         self._last_status = ("", "info")
-        apply_accent(self.settings["accent"])
+        self._rainbow_index, self._rainbow_next = 0, 0.0
         self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
         self._setup_style()
         self._build_ui()
@@ -3246,8 +3318,8 @@ class App:
         ))
 
         body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
-        split = tk.PanedWindow(body, orient="horizontal", bg=T["ACCENT"], bd=0, sashwidth=9,
-                               sashrelief="raised", opaqueresize=True, cursor="sb_h_double_arrow")
+        split = tk.PanedWindow(body, orient="horizontal", bg=T["BG"], bd=0, sashwidth=6,
+                               sashrelief="flat", opaqueresize=False, cursor="sb_h_double_arrow")
         split.pack(fill="both", expand=True)
         split.bind("<ButtonRelease-1>", self._save_pane_layout, add="+")
         self.split = split
@@ -3260,8 +3332,8 @@ class App:
         split.add(right, minsize=360)
         if not self.show_library_var.get():
             split.forget(left)
-        self.content_split = tk.PanedWindow(right, orient="vertical", bg=T["ACCENT"], bd=0, sashwidth=10,
-                                             sashrelief="raised", opaqueresize=True, cursor="sb_v_double_arrow")
+        self.content_split = tk.PanedWindow(right, orient="vertical", bg=T["BG"], bd=0, sashwidth=6,
+                                             sashrelief="flat", opaqueresize=False, cursor="sb_v_double_arrow")
         self.content_split.pack(fill="both", expand=True, pady=(0, 8))
         self.content_split.bind("<ButtonRelease-1>", self._save_pane_layout, add="+")
         self.piano = PianoView(self.content_split, height=180)
@@ -3420,7 +3492,7 @@ class App:
         def make_menu(owner):
             result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg="#ffffff",
                              activebackground=T["ACCENT"], activeforeground="#ffffff",
-                             font=FONT, bd=0, selectcolor=T["SUCCESS"])
+                             font=("Segoe UI", 11), bd=0, selectcolor=T["SUCCESS"])
             self._menu_help_menus.append(result)
             result.bind("<<MenuSelect>>", lambda e, target=result: self._show_menu_help(target))
             result.bind("<Unmap>", lambda e: self.root.after(120, self._hide_menu_help_when_closed))
@@ -3431,7 +3503,7 @@ class App:
 
         def section(title, help_text):
             child = make_menu(menu)
-            menu.add_cascade(label=title, menu=child)
+            menu.add_cascade(label=title, menu=child, foreground="#ffffff", activeforeground="#ffffff")
             self._menu_help[title] = help_text
             return child
 
@@ -3494,7 +3566,7 @@ class App:
                self._on_midi_import_options,
                "Overwrites the matching generated version when the MIDI data differs.")
         versions = make_menu(midi)
-        midi.add_cascade(label="Player versions to save…", menu=versions)
+        midi.add_cascade(label="Player versions to save…", menu=versions, foreground="#ffffff", activeforeground="#ffffff")
         self._menu_help["Player versions to save…"] = "Choose exactly which player-count versions an import creates."
         versions.add_command(label="Open-after-import count must be selected", state="disabled")
         self._menu_help["Open-after-import count must be selected"] = (
@@ -3513,13 +3585,16 @@ class App:
 
         appearance = section("Appearance", "Change the Music Suite colors.")
         theme = make_menu(appearance)
-        appearance.add_cascade(label="Color themes…", menu=theme)
+        appearance.add_cascade(label="Color themes…", menu=theme, foreground="#ffffff", activeforeground="#ffffff")
         self._menu_help["Color themes…"] = "Choose a seasonal accent theme or pick a custom color."
-        for name, color in THEME_PRESETS:
+        for name, palette in THEME_PRESETS:
             label = f"●   {name}"
-            theme.add_command(label=label, foreground=fit_accent(color),
-                              command=lambda c=color, n=name: self.apply_theme(c, preset=n))
-            self._menu_help[name] = f"Applies the {name.lower()} theme."
+            theme.add_command(label=label, foreground=palette["ACCENT"],
+                              command=lambda n=name: self.apply_theme(preset=n))
+            self._menu_help[name] = (
+                f"Applies the animated {name.lower()} palette." if name == "Rainbow"
+                else f"Changes the app's background, panels, borders, and accent to the {name.lower()} palette."
+            )
         theme.add_separator()
         action(theme, "Pick another color…", self.choose_custom_theme,
                "Opens the color picker for a custom accent.")
@@ -3561,13 +3636,35 @@ class App:
             if active_label != title:
                 return
             pointer_x, pointer_y = target.winfo_pointerxy()
-            screen_w, screen_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-            box_x = target.winfo_rootx() + target.winfo_width() + 8
-            if box_x + 420 > screen_w:
-                box_x = target.winfo_rootx() - 420
-            box_x = max(8, min(box_x, screen_w - 420))
-            box_y = max(8, min(pointer_y, screen_h - 150))
-            self._menu_help_tip = _tip_window(self.root, (title, detail), box_x - 14, box_y - 18)
+            monitors = monitor_rects(self.root)
+
+            def distance(rect):
+                left, top, width, height = rect
+                x = min(max(pointer_x, left), left + width)
+                y = min(max(pointer_y, top), top + height)
+                return (pointer_x - x) ** 2 + (pointer_y - y) ** 2
+
+            left, top, width, height = next(
+                (rect for rect in monitors
+                 if rect[0] <= pointer_x < rect[0] + rect[2] and rect[1] <= pointer_y < rect[1] + rect[3]),
+                min(monitors, key=distance),
+            )
+            menu_left = target.winfo_rootx()
+            menu_right = menu_left + target.winfo_width()
+            tip_width, margin = 420, 8
+            box_x = menu_right + margin
+            if box_x + tip_width > left + width - margin:
+                box_x = menu_left - tip_width - margin
+            box_x = max(left + margin, min(box_x, left + width - tip_width - margin))
+            box_y = max(top + margin, min(pointer_y, top + height - 180))
+            tip = _tip_window(self.root, (title, detail), box_x - 14, box_y - 18)
+            if tip is not None:
+                tip.update_idletasks()
+                actual_w, actual_h = tip.winfo_width(), tip.winfo_height()
+                box_x = max(left + margin, min(box_x, left + width - actual_w - margin))
+                box_y = max(top + margin, min(box_y, top + height - actual_h - margin))
+                _place_tooltip(tip, box_x, box_y)
+                self._menu_help_tip = tip
         except tk.TclError:
             return
 
@@ -3609,18 +3706,55 @@ class App:
                 pass
 
     # ---------- theme color ----------
-    def apply_theme(self, color, preset=None):
-        """Apply a named accent theme or custom color, then rebuild the window."""
+    def _animate_rainbow(self):
+        phase = time.monotonic() / 1.25
+        index = int(phase) % len(RAINBOW_COLORS)
+        fraction = phase - int(phase)
+        color = blend(RAINBOW_COLORS[index], RAINBOW_COLORS[(index + 1) % len(RAINBOW_COLORS)], fraction)
+        apply_accent(color)
+        try:
+            self._setup_style()
+
+            def recolor(parent):
+                for widget in parent.winfo_children():
+                    method = getattr(widget, "restyle_accent", None)
+                    if method is not None:
+                        method(THEME["ACCENT"])
+                    if isinstance(widget, Segmented):
+                        widget.set_accent(THEME["ACCENT"])
+                    if isinstance(widget, Knob):
+                        widget.accent = THEME["ACCENT"]
+                        widget._draw()
+                    if isinstance(widget, PianoView):
+                        widget.itemconfig("theme-accent-line", fill=THEME["ACCENT"])
+                    if isinstance(widget, tk.Menu):
+                        widget.configure(bg=THEME["PANEL"], fg="#ffffff",
+                                         activebackground=THEME["ACCENT"], activeforeground="#ffffff")
+                    recolor(widget)
+
+            recolor(self.root)
+            for menu in getattr(self, "_menu_help_menus", ()):
+                menu.configure(bg=THEME["PANEL"], fg="#ffffff",
+                               activebackground=THEME["ACCENT"], activeforeground="#ffffff")
+        except tk.TclError:
+            pass
+
+    def apply_theme(self, color=None, preset=None):
+        """Apply a complete named palette or a custom accent, then rebuild the window."""
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback to change the theme color.", "warn")
             return
         self._close_menu_help()
-        c = apply_accent(color)
+        if preset:
+            apply_theme_preset(preset)
+            c = THEME["ACCENT"]
+        else:
+            c = apply_accent(color or THEME["ACCENT"])
         self.settings["accent"] = c
         self.settings["theme_preset"] = preset or "Custom"
         self.settings.save()
         self._rebuilding = True
-        self.root.after(30, lambda: self.rebuild_ui("Theme color changed."))
+        self.root.after(30, lambda: self.rebuild_ui("Theme changed."))
 
     def choose_custom_theme(self):
         res = colorchooser.askcolor(color=THEME["ACCENT"], parent=self.root, title="Theme color")
@@ -4317,6 +4451,9 @@ class App:
             for box in self.boxes[: self.n_tracks()]:
                 box.tick(shown)
             now = time.monotonic()
+            if self.settings["theme_preset"] == "Rainbow" and now >= self._rainbow_next:
+                self._rainbow_next = now + 0.16
+                self._animate_rainbow()
             if self.root.winfo_reqheight() > self.root.winfo_height() + 2:       # content grew: never clip it
                 self.fit_height()
             if state == Engine.IDLE and now - self._last_window_check > 3.0:
