@@ -1,27 +1,29 @@
 # Growtopia Music Suite
 
-A Windows music player that plays songs in Growtopia through your keytar. Supports one to four players.
+A Windows music player for playing songs in Growtopia with a keytar. Supports one to four players.
 
 ## Install
 
 1. Install Python from [python.org](https://www.python.org/downloads/) and enable **Add python.exe to PATH**.
 2. Download and extract this repository.
 3. Double-click `install.bat`.
-4. Start the app by double-clicking `growtopia_music_suite.py`.
+4. Start `growtopia_music_suite.py`.
 
 ## Use
 
-Open Growtopia in windowed mode and equip your keytar. In the app, choose **New map** and follow the steps to map the notes. Press **9** to test and **0** to stop. Save the map when it lines up.
+Open Growtopia in windowed mode and equip your keytar. Choose **New map**, follow the steps, and save when the notes line up. Press **9** to test and **0** to stop.
 
 [GIF: creating a note map]
 
-Choose **Import MIDI**, select the player count and style, then import. The app creates the player versions selected in **Menu → MIDI import → Player versions to save**. Load a note map for each player, then press **Start**.
+Choose **Import MIDI**, select the player count and style, then import. Generated player versions follow **Menu → MIDI import → Player versions to save**. Load a note map for each player, then press **Start**.
 
 [GIF: playing a song]
 
-Use **Open instances** to launch 2, 3, or 4 Growtopia windows. To use it, place `handle64.exe` beside the app and launcher files; Windows will ask for administrator access.
+Right-click a song to add it to the queue or choose **Play next**. The next queued song starts when the current one finishes. Use **Queue** by the playback controls to reorder, remove, or start a queued song.
 
-Songs and note maps can be marked as favorites from their right-click menus. Use the **★** filter to show favorites. To delete songs, enable **Allow song deletion** in the menu first. **Appearance** includes coordinated color palettes and piano key styles.
+Use **Open instances** to launch 2, 3, or 4 Growtopia windows. Place `handle64.exe` and the PowerShell launcher beside the app; Windows will ask for administrator access.
+
+Right-click songs and maps to mark favorites. Use the **★** filter to show favorites. To delete songs, enable **Allow song deletion** in the menu first. **Appearance** has app themes, piano-key styles, and falling-note color sets.
 
 ## Hotkeys
 
