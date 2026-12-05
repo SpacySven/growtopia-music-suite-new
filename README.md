@@ -10,7 +10,7 @@ Windows only.
 2. Download this project (green **Code** button, then **Download ZIP**) and extract it.
 3. Double-click `install.bat`.
 
-To start the program, double-click `growtopia_music_suite.py`.
+To start without a terminal window, double-click `start.vbs`. The Python file can still be launched manually from a terminal.
 
 <details>
 <summary>Manual install</summary>
@@ -36,7 +36,7 @@ Load a song from your library, or choose **Import MIDI**. Choose which player co
 
 The header keeps **Open instances**, **Arrange**, **Save positions**, and **Menu** beside each other at the same height. Menu options are grouped into **Playback**, **View**, **Game windows**, **Library**, **MIDI import**, **Files**, and **Appearance**. Hover an option to open a help box.
 
-Use **Hide players** to remove the Player 1–4 details while keeping the song and map library visible; the piano takes up the freed space. Drag the divider between the piano and player boxes to adjust their sizes. The app remembers the view and divider positions. **Hide library** is also available when you need more room, and **Reset layout** restores the default panels and sizes.
+Use **Hide players** to remove the Player 1–4 details while keeping the song and map library visible; the piano takes up the freed space. **Hide library** removes the song and map lists when you want more room. **Reset layout** shows both panels again.
 
 Under **Menu → Appearance → Color themes**, choose Classic Purple, Ocean, Christmas, Midnight, Sunset, Halloween, Forest, Arctic, or animated Rainbow. These palettes change the app backgrounds, panels, borders, and accents. You can also pick a custom accent color. Menu help boxes stay on the monitor where you hover. The song list keeps Name and Length visible; hover a song to see its player count and style.
 
