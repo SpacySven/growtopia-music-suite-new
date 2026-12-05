@@ -330,7 +330,7 @@ class Settings:
         "favorites_only": False,           # show only starred songs and maps
         "allow_song_delete": False,         # expose permanent song deletion in the library menu
         "replace_same_name": False,          # replace different MIDI data at an existing generated name
-        "generate_all_player_versions": True, # save all player-count variants
+        "midi_generate_players": [1, 2, 3, 4], # player counts to generate when importing MIDI
     }
 
     def __init__(self, path=None):
@@ -354,6 +354,19 @@ class Settings:
         for k, default in self.DEFAULTS.items():
             if k in raw and type(raw[k]) is type(default):
                 self.data[k] = raw[k]
+        generated = raw.get("midi_generate_players")
+        if not isinstance(generated, list):
+            if raw.get("generate_all_player_versions") is False:
+                previous_count = raw.get("midi_players", 1)
+                generated = [previous_count] if type(previous_count) is int and previous_count in (1, 2, 3, 4) else [1]
+            else:
+                generated = [1, 2, 3, 4]
+        self.data["midi_generate_players"] = sorted(
+            {n for n in generated if type(n) is int and n in (1, 2, 3, 4)}
+        )
+        if not self.data["midi_generate_players"]:
+            self.data["midi_generate_players"] = [1]
+
         for key in ("last_song", "last_map"):
             vals = [v if isinstance(v, str) else "" for v in list(self.data.get(key, []))[:4]]
             self.data[key] = vals + [""] * (4 - len(vals))
@@ -2869,7 +2882,9 @@ class MidiImportDialog(tk.Toplevel):
         self.resizable(False, False)
         self.transient(app.root)
         self.grab_set()
-        self.players = tk.IntVar(value=int(s["midi_players"]))
+        saved_counts = s["midi_generate_players"]
+        saved_open_count = int(s["midi_players"])
+        self.players = tk.IntVar(value=saved_open_count if saved_open_count in saved_counts else saved_counts[0])
         self.style = tk.StringVar(value=s["midi_style"] if s["midi_style"] in MIDI_STYLES else "balanced")
         self.gap_single, self.gap_multi = f"{s['midi_gap_single']:.2f}", f"{s['midi_gap_multi']:.2f}"
         self.gap = tk.StringVar()
@@ -2886,8 +2901,8 @@ class MidiImportDialog(tk.Toplevel):
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(14, 0))
         tk.Label(row, text="Open after import", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=16, anchor="w").pack(side="left")
-        Tooltip(row, ("Import options are in Menu",
-                       "Choose whether MIDI import saves all player counts. The selected count opens now."))
+        Tooltip(row, ("Menu > MIDI import > Player versions to save",
+                       "Select which versions to create. The Open after import count must also be selected."))
         Segmented(row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, self._players_changed, padx=14,
                   font=FONT).pack(side="left")
 
@@ -2976,8 +2991,15 @@ class MidiImportDialog(tk.Toplevel):
             songs, stem = self.app.songs_dir(), safe_filename(self.path.stem, "song")
             variants = {}
             backups = {}
-            generate_all = self.app.generate_all_player_versions_var.get()
-            counts_to_generate = (1, 2, 3, 4) if generate_all else (n,)
+            counts_to_generate = tuple(self.app.settings["midi_generate_players"])
+            if n not in counts_to_generate:
+                messagebox.showwarning(
+                    "Choose a version to open",
+                    f"{n}P is not selected under Menu > MIDI import > Versions to save. "
+                    "Choose a selected count under Open after import, or enable that version in the Menu.",
+                    parent=self,
+                )
+                return
             try:
                 for count in counts_to_generate:
                     res = convert_midi(self.path, count, style, gap_single if count == 1 else gap_multi,
@@ -3007,7 +3029,7 @@ class MidiImportDialog(tk.Toplevel):
             messagebox.showerror("Could not import", str(e), parent=self)
             return
         self.destroy()
-        self.app.finish_import(files, res, generated_counts=(1, 2, 3, 4) if generate_all else ())
+        self.app.finish_import(files, res, generated_counts=counts_to_generate)
 
 
 class App:
@@ -3035,9 +3057,10 @@ class App:
         self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
         self.allow_song_delete_var = tk.BooleanVar(value=bool(self.settings["allow_song_delete"]))
         self.replace_same_name_var = tk.BooleanVar(value=bool(self.settings["replace_same_name"]))
-        self.generate_all_player_versions_var = tk.BooleanVar(
-            value=bool(self.settings["generate_all_player_versions"])
-        )
+        self.midi_generate_vars = {
+            count: tk.BooleanVar(value=count in self.settings["midi_generate_players"])
+            for count in (1, 2, 3, 4)
+        }
         self.hotkeys_on = self.hotkeys_var.get()
         self.calibrator = None
         self.maps = []
@@ -3222,54 +3245,81 @@ class App:
 
     def _build_menu(self, parent):
         T = THEME
-        menu = tk.Menu(parent, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
-                       activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0, selectcolor=T["SUCCESS"])
+
+        def make_menu(owner):
+            return tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
+                           activebackground=T["ACCENT"], activeforeground=contrast_text(T["ACCENT"]),
+                           font=FONT, bd=0, selectcolor=T["SUCCESS"])
+
+        menu = make_menu(parent)
         self._toggles = []
 
-        def toggle(text, var, command):
-            """An on/off entry. The state is written in the entry itself (green filled dot = on, hollow dot = off),
-            so it is readable on any background."""
-            last = menu.index("end")
+        def section(title):
+            child = make_menu(menu)
+            menu.add_cascade(label=title, menu=child)
+            return child
+
+        def toggle(target, text, var, command):
+            """Add a readable on/off option to the requested submenu."""
+            last = target.index("end")
             idx = 0 if last is None else last + 1
 
             def flip():
                 var.set(not var.get())
                 command()
                 self._refresh_toggles()
-            menu.add_command(label=text, command=flip)
-            self._toggles.append((menu, idx, text, var))
-        toggle("Always on top", self.topmost_var, self._on_topmost)
-        toggle("Hotkeys (9 8 0 - =). F10 always stops", self.hotkeys_var, self._on_hotkeys_toggle)
-        toggle("Resize game windows to their map when starting", self.fixsize_var, self._on_fixsize)
-        toggle("Allow deleting songs", self.allow_song_delete_var, self._on_song_delete_toggle)
-        toggle("Replace same-name songs on MIDI import", self.replace_same_name_var, self._on_midi_import_options)
-        toggle("Generate all player versions on MIDI import", self.generate_all_player_versions_var,
-               self._on_midi_import_options)
-        menu.add_separator()
-        theme = tk.Menu(menu, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
-                        activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0)
+
+            target.add_command(label=text, command=flip)
+            self._toggles.append((target, idx, text, var))
+
+        playback = section("Playback")
+        toggle(playback, "Keep Music Suite on top", self.topmost_var, self._on_topmost)
+        toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle)
+
+        windows = section("Game windows")
+        toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize)
+        windows.add_command(label="Arrange windows", command=self.arrange_windows)
+        windows.add_command(label="Remember current positions", command=self.remember_positions)
+
+        library = section("Library")
+        toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle)
+        library.add_command(label="Open library folder", command=self.open_library_folder)
+        library.add_command(label="Change library folder…", command=self.choose_library)
+        library.add_command(label="Refresh library", command=self.refresh_library)
+
+        midi = section("MIDI import")
+        toggle(midi, "If a song name matches, replace it",
+               self.replace_same_name_var, self._on_midi_import_options)
+        versions = make_menu(midi)
+        midi.add_cascade(label="Player versions to save…", menu=versions)
+        versions.add_command(label="The open-after-import count must be selected", state="disabled")
+        versions.add_separator()
+        for count in (1, 2, 3, 4):
+            toggle(versions, f"{count} player{'s' if count != 1 else ''} ({count}P)",
+                   self.midi_generate_vars[count],
+                   lambda count=count: self._on_generated_player_toggle(count))
+
+        files = section("Files")
+        files.add_command(label="Open a song or note map…", command=lambda: self.open_files_dialog(None))
+
+        appearance = section("Appearance")
+        theme = make_menu(appearance)
+        appearance.add_cascade(label="Theme color", menu=theme)
         for name, color in THEME_PRESETS:
-            theme.add_command(label=f"●   {name}", foreground=fit_accent(color), command=lambda c=color: self.apply_theme(c))
+            theme.add_command(label=f"●   {name}", foreground=fit_accent(color),
+                              command=lambda c=color: self.apply_theme(c))
         theme.add_separator()
         theme.add_command(label="Pick another color…", command=self.choose_custom_theme)
-        menu.add_cascade(label="Theme color", menu=theme)
-        menu.add_separator()
-        menu.add_command(label="Arrange game windows", command=self.arrange_windows)
-        menu.add_command(label="Remember where the game windows are", command=self.remember_positions)
-        menu.add_separator()
-        menu.add_command(label="Open a song or note map file…", command=lambda: self.open_files_dialog(None))
-        menu.add_command(label="Change library folder…", command=self.choose_library)
-        menu.add_command(label="Open library folder", command=self.open_library_folder)
-        menu.add_command(label="Refresh library", command=self.refresh_library)
+
         self._refresh_toggles()
         return menu
 
     def _refresh_toggles(self):
-        for menu, idx, text, var in self._toggles:
+        for target, idx, text, var in self._toggles:
             on = bool(var.get())
             try:
-                menu.entryconfigure(idx, label=f"{'●' if on else '○'}   {text}",
-                                    foreground=THEME["SUCCESS"] if on else THEME["TEXT"])
+                target.entryconfigure(idx, label=f"{'●' if on else '○'}   {text}",
+                                      foreground=THEME["SUCCESS"] if on else THEME["TEXT"])
             except tk.TclError:
                 pass
 
@@ -3731,7 +3781,7 @@ class App:
         if dropped and result.style == "balanced":
             text += " More options has a longer allowed shift."
         if generated_counts:
-            text += " Saved versions for 1, 2, 3, and 4 players."
+            text += " Saved player versions: " + ", ".join(f"{count}P" for count in generated_counts) + "."
         miss = "".join(self._missing_text(t) for t in self.tracks[:n])
         self.status(text + miss, "warn" if (dropped or miss) else "ok")
 
@@ -3837,8 +3887,16 @@ class App:
 
     def _on_midi_import_options(self):
         self.settings["replace_same_name"] = bool(self.replace_same_name_var.get())
-        self.settings["generate_all_player_versions"] = bool(self.generate_all_player_versions_var.get())
+        self.settings["midi_generate_players"] = [
+            count for count, var in self.midi_generate_vars.items() if var.get()
+        ]
         self.settings.save()
+
+    def _on_generated_player_toggle(self, count):
+        if not any(var.get() for var in self.midi_generate_vars.values()):
+            self.midi_generate_vars[count].set(True)
+            self.status("Keep at least one player version selected.", "warn")
+        self._on_midi_import_options()
 
     def _on_hotkeys_toggle(self):
         self.hotkeys_on = self.hotkeys_var.get()
