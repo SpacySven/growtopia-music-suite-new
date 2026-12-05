@@ -34,9 +34,9 @@ Load a song from your library, or choose **Import MIDI**. Choose which player co
 
 [GIF: playing a song]
 
-The main menu is grouped into **Playback**, **Game windows**, **Library**, **MIDI import**, **Files**, and **Appearance**.
+The main menu is grouped into **Playback**, **View**, **Game windows**, **Library**, **MIDI import**, **Files**, and **Appearance**. Hover a menu option to see what it does.
 
-Click **Hide library** beside the app title to collapse the library and shrink the window; click **Show library** to bring it back. The choice is remembered.
+Click **Hide library** beside the app title to collapse the library and shrink the window; click **Show library** to bring it back. The choice is remembered. Under **Menu → View**, you can also hide the piano display and player boxes to make the app narrower.
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
