@@ -38,7 +38,7 @@ The header keeps **Open instances**, **Arrange**, **Save positions**, and **Menu
 
 Use **Hide players** to remove the Player 1–4 details while keeping the song and map library visible; the piano takes up the freed space. Drag the divider between the piano and player boxes to adjust their sizes. The app remembers the view and divider positions. **Hide library** is also available when you need more room, and **Reset layout** restores the default panels and sizes.
 
-Under **Menu → Appearance → Color themes**, choose Classic Purple, Ocean, Christmas, Police, Rainbow, Halloween, Sunset, Forest, or Arctic. You can also pick a custom color.
+Under **Menu → Appearance → Color themes**, choose Classic Purple, Ocean, Christmas, Midnight, Sunset, Halloween, Forest, Arctic, or animated Rainbow. These palettes change the app backgrounds, panels, borders, and accents. You can also pick a custom accent color. Menu help boxes stay on the monitor where you hover. The song list keeps Name and Length visible; hover a song to see its player count and style.
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
