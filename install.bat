@@ -30,6 +30,6 @@ exit /b 1
 :done
 echo.
 echo ===============================================
-echo  Done! Double-click start.vbs to launch without a terminal window.
+echo  Done! Double-click growtopia_music_suite.py to start.
 echo ===============================================
 pause
