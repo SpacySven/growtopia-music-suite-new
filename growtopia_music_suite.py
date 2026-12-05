@@ -541,6 +541,7 @@ def scan_library(roots, max_files=1500, max_bytes=3_000_000, max_depth=3):
 
 
 PLAYER_SUFFIX = re.compile(r"^(?P<base>.+)_player(?P<n>[1234])$", re.IGNORECASE)
+PLAYER_VARIANT_SUFFIX = re.compile(r"\s+\[[1-4]P\]", re.IGNORECASE)
 
 
 # ---------------------------
@@ -890,32 +891,23 @@ def schedule_balanced(groups, players, min_gap, max_delay, stretch=0.0):
 
 
 def _arrange_stacked(groups, players, min_gap):
+    """Spread each chord across the available player tracks, from high voice to low."""
     parts = [[] for _ in range(players)]
     dropped = 0
     for t, notes in groups:
         pitches = sorted(p for p, _ in notes)
-        if players == 2:
-            if len(pitches) > 2:
-                dropped += len(pitches) - 2
-                pitches = [pitches[0], pitches[-1]]
-            if len(pitches) == 1:
-                parts[0].append((t, pitches[0]))
-            else:
-                low, high = pitches[0], pitches[-1]
-                parts[0].append((t, high))
-                parts[1].append((t, low - 12 if low - 12 >= MIDI_LOW else low))
-        else:
-            if len(pitches) == 1:
-                parts[0].append((t, pitches[0]))
-            elif len(pitches) == 2:
-                parts[0].append((t, pitches[-1]))
-                parts[2].append((t, pitches[0]))
-            else:
-                chosen = [pitches[0], pitches[len(pitches) // 2], pitches[-1]]
-                dropped += len(pitches) - 3
-                parts[0].append((t, chosen[2]))
-                parts[1].append((t, chosen[1]))
-                parts[2].append((t, chosen[0]))
+        if not pitches:
+            continue
+        voices = min(len(pitches), players)
+        if len(pitches) > voices:
+            dropped += len(pitches) - voices
+        if voices == 1:
+            parts[0].append((t, pitches[-1]))
+            continue
+        selected = [pitches[round(j * (len(pitches) - 1) / (voices - 1))] for j in range(voices)]
+        player_slots = sorted({round(j * (players - 1) / (voices - 1)) for j in range(voices)})
+        for pitch, player in zip(reversed(selected), player_slots):
+            parts[player].append((t, pitch))
     return parts, dropped
 
 
@@ -937,8 +929,6 @@ def convert_midi(path, players=1, style="balanced", min_gap=None, ignore_drums=T
         raise ValueError("Players must be 1, 2, 3 or 4.")
     if style not in MIDI_STYLES:
         raise ValueError("Unknown style.")
-    if style == "sequential" and players == 1:
-        raise ValueError("'One by one' needs two or three players.")
     if min_gap is None:
         min_gap = 0.12 if players == 1 else 0.09
     raw = _midi_notes(path, ignore_drums, time_scale)
@@ -2437,12 +2427,13 @@ def style_of(base):
 
 
 class SongEntry:
-    """One line in the song list: a single song, or all the parts of a 2 or 3 player song."""
+    """One line in the song list: a single song or grouped multi-player parts."""
     kind = "song"
 
     def __init__(self, base, parts):
         self.base = base                                # file name without _playerN
-        self.name = STYLE_TAG.sub("", base).strip() or base
+        display_base = STYLE_TAG.sub("", base).strip()
+        self.name = PLAYER_VARIANT_SUFFIX.sub("", display_base).strip() or display_base or base
         self.style = style_of(base)
         self.parts = dict(parts)                        # {player number (1-3): LibraryEntry}
         self.count = max(self.parts)
@@ -2820,7 +2811,7 @@ class PlayerBox(tk.Frame):
         total = len(tr.song.events) if tr.song else 0
         self.lbl_count.config(text=f"{tr.played}/{total}" if total else "")
 class MidiImportDialog(tk.Toplevel):
-    """Pick how many players and how the song is shared out, then import."""
+    """Choose the version to open, then save all four player-count variants."""
     DESC = {
         "balanced": ("Chords stay together and fast runs are shared between players.",
                      "Keeps the timing. Notes that cannot be clicked in time are left out."),
@@ -2854,7 +2845,8 @@ class MidiImportDialog(tk.Toplevel):
                  fg=THEME["MUTED"], font=FONT_SMALL).pack(anchor="w", padx=18)
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(14, 0))
-        tk.Label(row, text="Players", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=7, anchor="w").pack(side="left")
+        tk.Label(row, text="Open after import", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=16, anchor="w").pack(side="left")
+        Tooltip(row, ("All player versions are saved", "The selected count is the version that opens now. Versions for 1, 2, 3, and 4 players are all generated."))
         Segmented(row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, self._players_changed, padx=14,
                   font=FONT).pack(side="left")
 
@@ -2916,12 +2908,10 @@ class MidiImportDialog(tk.Toplevel):
                 self.gap_multi = self.gap.get()
         self._shown_players = n
         self.gap.set(self.gap_single if n == 1 else self.gap_multi)
-        if n == 1 and self.style.get() == "sequential":
-            self.style.set("balanced")
         for key, (rb, lbl) in self.style_rows.items():
             first, single = self.DESC[key]
             lbl.config(text=single if (n == 1 and single) else first)
-            rb.config(state="disabled" if (key == "sequential" and n == 1) else "normal")
+            rb.config(state="normal")
 
     def _go(self):
         s, n = self.app.settings, int(self.players.get())
@@ -2942,20 +2932,32 @@ class MidiImportDialog(tk.Toplevel):
         s["midi_stretch"] = float(stretch)
         s.save()
         try:
-            res = convert_midi(self.path, n, style, gap_single if n == 1 else gap_multi, self.drums.get(),
-                               1.0 / speed, shift / 1000.0, stretch)
             songs, stem = self.app.songs_dir(), safe_filename(self.path.stem, "song")
-            if n == 1:
-                files = [unique_path(songs, stem)]
-            else:
-                files = unique_group(songs, f"{stem} - {STYLE_LABELS[style]}", n)
-            for f, part in zip(files, res.parts):
-                f.write_text(json.dumps(part, indent=2), encoding="utf-8")
+            variants, written = {}, []
+            try:
+                for count in (1, 2, 3, 4):
+                    res = convert_midi(self.path, count, style, gap_single if count == 1 else gap_multi,
+                                       self.drums.get(), 1.0 / speed, shift / 1000.0, stretch)
+                    base = f"{stem} [{count}P] - {STYLE_LABELS[style]}"
+                    files = [unique_path(songs, base)] if count == 1 else unique_group(songs, base, count)
+                    variants[count] = (files, res)
+                for files, res in variants.values():
+                    for f, part in zip(files, res.parts):
+                        f.write_text(json.dumps(part, indent=2), encoding="utf-8")
+                        written.append(f)
+            except Exception:
+                for f in written:
+                    try:
+                        f.unlink()
+                    except OSError:
+                        pass
+                raise
+            files, res = variants[n]
         except Exception as e:
             messagebox.showerror("Could not import", str(e), parent=self)
             return
         self.destroy()
-        self.app.finish_import(files, res)
+        self.app.finish_import(files, res, generated_counts=(1, 2, 3, 4))
 
 
 class App:
@@ -3614,7 +3616,7 @@ class App:
             return
         self.import_midi(str(max(found, key=lambda p: p.stat().st_mtime)))
 
-    def finish_import(self, files, result):
+    def finish_import(self, files, result, generated_counts=()):
         self.refresh_library()
         n = len(files)
         self.set_players(n)
@@ -3624,6 +3626,8 @@ class App:
         dropped = result.stats["dropped"]
         if dropped and result.style == "balanced":
             text += " More options has a longer allowed shift."
+        if generated_counts:
+            text += " Saved versions for 1, 2, 3, and 4 players."
         miss = "".join(self._missing_text(t) for t in self.tracks[:n])
         self.status(text + miss, "warn" if (dropped or miss) else "ok")
 
