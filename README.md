@@ -30,13 +30,13 @@ Open Growtopia in windowed mode, equip your keytar, and zoom out. In the Music S
 
 [GIF: creating a note map]
 
-Load a song from your library, or choose **Import MIDI**. One import saves 1-, 2-, 3-, and 4-player versions using the same MIDI options; choose which version to open immediately. The 1P–4P filters let you find each version later. Make sure each active player has a note map, then press **Start**. Use **Save positions** to remember the current game window layout, then use **Arrange windows** to restore those positions and sizes.
+Load a song from your library, or choose **Import MIDI**. Choose which player count opens immediately. In **Menu**, **Generate all player versions on MIDI import** saves 1P–4P versions using the same MIDI options; turn it off to save only the selected count. The 1P–4P filters let you find each version later. Make sure each active player has a note map, then press **Start**. Use **Save positions** to remember the current game window layout, then use **Arrange windows** to restore those positions and sizes.
 
 [GIF: playing a song]
 
 Songs and note maps can be marked as favorites from their right-click menu; a star marks favorite entries. Toggle **★** beside the song player filters to show only favorites in both lists.
 
-Right-click a song to delete it after enabling **Allow deleting songs** in **Menu**. The setting is off by default. Player-count variants created by one MIDI import are deleted together. Drag the divider between the library and player controls to resize the library, or widen the window to make more room for long song names. Song entries with the same displayed name get a `(2)`, `(3)`, and so on. When importing MIDI, an identical generated player version replaces its existing file; a different version is saved as a numbered copy.
+Right-click a song to delete it after enabling **Allow deleting songs** in **Menu**. The setting is off by default. Player-count variants created by one MIDI import are deleted together. Drag the divider between the library and player controls to resize the library, or widen the window to make more room for long song names. Song entries with the same displayed name get a `(2)`, `(3)`, and so on. When importing MIDI, an identical generated player version replaces its existing file. **Replace same-name songs on MIDI import** in **Menu** also replaces an existing version when its contents differ; turn it off to keep different songs as numbered copies.
 
 ## Multiple Growtopia windows
 
