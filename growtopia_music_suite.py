@@ -201,6 +201,33 @@ def unique_group(folder, stem, n):
     return [folder / f"{name}_player{i}.json" for i in range(1, n + 1)]
 
 
+def variant_paths(folder, stem, parts):
+    """Use the same name when every generated part is identical; otherwise add (2), (3), etc."""
+    folder = Path(folder)
+    count = len(parts)
+    suffix = ".json" if count == 1 else None
+    variant = 1
+    while True:
+        if variant == 1:
+            name = stem
+        else:
+            head, marker, tail = stem.rpartition(" [")
+            name = f"{head} ({variant}) [{tail}" if marker else f"{stem} ({variant})"
+        paths = ([folder / f"{name}.json"] if suffix else
+                 [folder / f"{name}_player{i}.json" for i in range(1, count + 1)])
+        exists = [path.is_file() for path in paths]
+        if not any(exists):
+            return paths
+        if all(exists):
+            try:
+                if all(json.loads(path.read_text(encoding="utf-8")) == part
+                       for path, part in zip(paths, parts)):
+                    return paths
+            except (OSError, ValueError, json.JSONDecodeError):
+                pass
+        variant += 1
+
+
 def safe_filename(name, fallback="untitled"):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
     return name or fallback
@@ -299,6 +326,7 @@ class Settings:
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
         "favorites_only": False,           # show only starred songs and maps
+        "allow_song_delete": False,         # expose permanent song deletion in the library menu
     }
 
     def __init__(self, path=None):
@@ -2639,10 +2667,15 @@ class LibraryPanel(tk.Frame):
         shown = [(n, s) for n, s in enumerate(self.songs)
                  if not ((q and q not in s.name.lower()) or (want and s.count != want) or (style and s.style != style) or (fav_only and not self._is_favorite(s)))]
         shown.sort(key=lambda ns: SORT_KEYS[order](ns[1]))
+        duplicate_index = {}
         for n, s in shown:
+            key = (s.name.casefold(), s.count, s.style)
+            duplicate_index[key] = duplicate_index.get(key, 0) + 1
+            occurrence = duplicate_index[key]
+            display_name = s.name if occurrence == 1 else f"{s.name} ({occurrence})"
             iid = f"s{n}"
             self.items[iid] = s
-            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + s.name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
+            self.tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(s) else "") + display_name, f"{s.count}P", STYLE_NAMES[s.style], fmt_time(s.duration)))
             if s is keep:
                 self.tree.selection_set(iid)
         if not self.songs:
@@ -2716,6 +2749,9 @@ class LibraryPanel(tk.Frame):
         sub.add_command(label="No style", command=lambda: self.app.mark_song_style(entry, ""))
         m.add_cascade(label="Mark as", menu=sub)
         m.add_command(label="Show in folder", command=lambda: open_in_explorer(entry.path))
+        if self.app.allow_song_delete_var.get():
+            m.add_separator()
+            m.add_command(label="Delete song…", command=lambda: self.app.delete_song(entry))
         m.tk_popup(event.x_root, event.y_root)
 
     def _popup_map(self, event):
@@ -2933,22 +2969,27 @@ class MidiImportDialog(tk.Toplevel):
         s.save()
         try:
             songs, stem = self.app.songs_dir(), safe_filename(self.path.stem, "song")
-            variants, written = {}, []
+            variants = {}
+            backups = {}
             try:
                 for count in (1, 2, 3, 4):
                     res = convert_midi(self.path, count, style, gap_single if count == 1 else gap_multi,
                                        self.drums.get(), 1.0 / speed, shift / 1000.0, stretch)
                     base = f"{stem} [{count}P] - {STYLE_LABELS[style]}"
-                    files = [unique_path(songs, base)] if count == 1 else unique_group(songs, base, count)
+                    files = variant_paths(songs, base, res.parts)
                     variants[count] = (files, res)
+                # Preserve prior files until every generated file has been written.
                 for files, res in variants.values():
                     for f, part in zip(files, res.parts):
+                        backups[f] = f.read_bytes() if f.exists() else None
                         f.write_text(json.dumps(part, indent=2), encoding="utf-8")
-                        written.append(f)
             except Exception:
-                for f in written:
+                for f, old_data in backups.items():
                     try:
-                        f.unlink()
+                        if old_data is None:
+                            f.unlink(missing_ok=True)
+                        else:
+                            f.write_bytes(old_data)
                     except OSError:
                         pass
                 raise
@@ -2965,7 +3006,7 @@ class App:
         self.root = root
         root.title(APP_NAME)
         root.configure(bg=THEME["BG"])
-        root.minsize(700, 400)
+        root.minsize(980, 400)
         root.resizable(True, True)
 
         self.settings = settings or Settings()
@@ -2983,10 +3024,11 @@ class App:
         self.topmost_var = tk.BooleanVar(value=bool(self.settings["topmost"]))
         self.hotkeys_var = tk.BooleanVar(value=bool(self.settings["hotkeys"]))
         self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
+        self.allow_song_delete_var = tk.BooleanVar(value=bool(self.settings["allow_song_delete"]))
         self.hotkeys_on = self.hotkeys_var.get()
         self.calibrator = None
         self.maps = []
-        self._width, self._height, self._pos = 900, 0, ""
+        self._width, self._height, self._pos = 1100, 0, ""
         self._seeking = False
         self._last_state = Engine.IDLE
         self._last_window_check = 0.0
@@ -3107,11 +3149,15 @@ class App:
                                      "Off: 9, 8, 0, - and = do nothing, so you can type freely. F10 still stops a song."))
 
         body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
-        left = tk.Frame(body, bg=T["BG"]); left.pack(side="left", fill="y", padx=(0, 14))
+        split = tk.PanedWindow(body, orient="horizontal", bg=T["BG"], bd=0, sashwidth=6, sashrelief="flat",
+                               opaqueresize=True)
+        split.pack(fill="both", expand=True)
+        left = tk.Frame(split, bg=T["BG"])
         self.library = LibraryPanel(left, self)
         self.library.pack(fill="both", expand=True)
-
-        right = tk.Frame(body, bg=T["BG"]); right.pack(side="left", fill="both", expand=True)
+        right = tk.Frame(split, bg=T["BG"])
+        split.add(left, minsize=330, width=380)
+        split.add(right, minsize=600)
         self.piano = PianoView(right, height=150)
         self.piano.pack(fill="both", expand=True)
         self.piano.on_scrub = self.scrub
@@ -3182,6 +3228,7 @@ class App:
         toggle("Always on top", self.topmost_var, self._on_topmost)
         toggle("Hotkeys (9 8 0 - =). F10 always stops", self.hotkeys_var, self._on_hotkeys_toggle)
         toggle("Resize game windows to their map when starting", self.fixsize_var, self._on_fixsize)
+        toggle("Allow deleting songs", self.allow_song_delete_var, self._on_song_delete_toggle)
         menu.add_separator()
         theme = tk.Menu(menu, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
                         activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0)
@@ -3473,6 +3520,47 @@ class App:
             text += " Old-style map: keep the game window where it was when you made it, or make a new one."
         self.status(text + miss, "warn" if (miss or not nm.relative) else "ok")
 
+    def delete_song(self, entry):
+        """Permanently remove a song variant and its player-part files after confirmation."""
+        if not self.allow_song_delete_var.get():
+            return
+        paths = list(entry.files().values())
+        if not paths:
+            return
+        files_text = "\n".join(f"• {path.name}" for path in paths)
+        if not messagebox.askyesno(
+            "Delete song?",
+            f"Permanently delete {entry.name!r} and its {len(paths)} file(s)?\n\n{files_text}",
+            parent=self.root,
+        ):
+            return
+        targets = {str(path.resolve()).casefold() for path in paths}
+        loaded_tracks = [
+            track for track in self.tracks
+            if track.song_path and str(track.song_path.resolve()).casefold() in targets
+        ]
+        if loaded_tracks:
+            self.engine.stop()
+        errors, deleted = [], set()
+        for path in paths:
+            try:
+                path.unlink(missing_ok=True)
+                deleted.add(str(path.resolve()).casefold())
+            except OSError as e:
+                errors.append(f"{path.name}: {e}")
+        self.settings["favorites"] = [p for p in self.settings["favorites"] if str(p).casefold() not in deleted]
+        self.settings["last_song"] = ["" if str(p).casefold() in deleted else p for p in self.settings["last_song"]]
+        for track in loaded_tracks:
+            track.song, track.song_path, track.song_name, track.played = None, None, "", 0
+        self.settings.save()
+        self.after_tracks_changed()
+        self.refresh_library()
+        if errors:
+            messagebox.showerror("Could not delete every song file", "\n".join(errors), parent=self.root)
+            self.status(f"Deleted {len(paths) - len(errors)} of {len(paths)} song files.", "warn")
+        else:
+            self.status(f"Deleted {entry.name}.", "ok")
+
     def mark_song_style(self, entry, style):
         """Right-click 'Mark as': put the style in the song's file name so the style filter can find it."""
         try:
@@ -3725,6 +3813,10 @@ class App:
     def _on_fixsize(self):
         self.engine.fix_size = self.fixsize_var.get()
         self.settings["fix_size"] = self.engine.fix_size
+        self.settings.save()
+
+    def _on_song_delete_toggle(self):
+        self.settings["allow_song_delete"] = bool(self.allow_song_delete_var.get())
         self.settings.save()
 
     def _on_hotkeys_toggle(self):
