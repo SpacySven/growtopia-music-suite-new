@@ -3222,7 +3222,7 @@ class App:
             self.root.update_idletasks()
             rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
             # Fit the first launch to its controls, then allow the workspace to be
-            # resized below its natural width. PanedWindow dividers share that space.
+            # resized below its natural width while the library keeps a steady width.
             if initial:
                 self._width = max(self._width, rw)
             self.root.minsize(520, rh)
