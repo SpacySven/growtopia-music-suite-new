@@ -220,6 +220,10 @@ PIANO_SKINS = {
                "lanes": ("#170d13", "#211018")},
     "Monochrome": {"white": "#eeeeee", "shade": "#bdbdbd", "black": "#202020",
                    "lanes": ("#090909", "#151515")},
+    "Concert": {"white": "#f8eed9", "shade": "#c4ab85", "black": "#221e1a",
+                "lanes": ("#100e10", "#161318")},
+    "Afterglow": {"white": "#e6e0ff", "shade": "#9b97d1", "black": "#211a41",
+                  "lanes": ("#0d0b1c", "#141127")},
 }
 
 
@@ -1538,6 +1542,7 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
     rainbow_accent = accent is None
     accent = accent or THEME["ACCENT"]
     current_kind = kind
+    pointer_inside = False
 
     def look(k):
         return {
@@ -1561,7 +1566,8 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
         current_kind = new_kind
         nbg, nfg, nhover = look(new_kind)
         b._look = (nbg, nhover)
-        b.config(bg=nbg, fg=nfg, activebackground=nhover, activeforeground=nfg)
+        b.config(bg=nhover if pointer_inside and new_kind != "disabled" else nbg,
+                 fg=nfg, activebackground=nhover, activeforeground=nfg)
 
     def restyle_accent(new_accent):
         nonlocal accent
@@ -1576,8 +1582,14 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
         b.config(state="normal" if enabled else "disabled", cursor="hand2" if enabled else "arrow")
         restyle(kind_when_enabled if enabled else "disabled")
     b.set_enabled = set_enabled
-    b.bind("<Enter>", lambda e: b.config(bg=b._look[1]) if str(b["state"]) == "normal" else None)
-    b.bind("<Leave>", lambda e: b.config(bg=b._look[0]))
+    def hover(inside):
+        nonlocal pointer_inside
+        pointer_inside = inside
+        b.config(bg=b._look[1] if inside and current_kind != "disabled" else b._look[0])
+
+    b.bind("<Enter>", lambda _e: hover(True))
+    b.bind("<Leave>", lambda _e: hover(False))
+    b.bind("<Unmap>", lambda _e: hover(False))
     return b
 
 
@@ -1780,10 +1792,13 @@ NOTE_COLORS = {"natural": THEME["VIS_NATURAL"], "sharp": THEME["VIS_SHARP"], "fl
 class Segmented(tk.Frame):
     """A row of toggle buttons where one is selected (used for player count and filters)."""
 
-    def __init__(self, parent, options, variable, command=None, accent=None, font=FONT_SMALL, padx=10):
+    def __init__(self, parent, options, variable, command=None, accent=None, font=FONT_SMALL, padx=10,
+                 emphasize_selection=False):
         super().__init__(parent, bg=parent.cget("bg"))
         self.buttons, self.variable = {}, variable
         self.accent = accent or THEME["ACCENT"]
+        self.emphasize_selection = emphasize_selection
+        self.font = font
         for label, value in options:
             b = tk.Radiobutton(self, text=label, value=value, variable=variable, indicatoron=False, command=command,
                                bg=THEME["PANEL"], fg=THEME["TEXT"], selectcolor=self.accent,
@@ -1804,7 +1819,10 @@ class Segmented(tk.Frame):
         try:
             now = self.variable.get()
             for value, b in self.buttons.items():
+                if self.emphasize_selection:
+                    b.config(font=(self.font[0], self.font[1] + 1, "bold") if value == now else self.font)
                 b.config(fg=contrast_text(self.accent) if value == now else THEME["TEXT"],
+                         activebackground=self.accent if value == now else THEME["BORDER"],
                          activeforeground=contrast_text(self.accent) if value == now else THEME["TEXT"])
         except tk.TclError:
             pass
@@ -1953,16 +1971,32 @@ class PianoView(tk.Canvas):
         for i in range(self.COLS):
             x1, x2 = i * cw, (i + 1) * cw
             self.create_rectangle(x1, 0, x2, self.fall_h, fill=self.LANES[i % 2], outline="")
-            self.white_ids.append(self.create_rectangle(x1 + 1, top, x2 - 1, h - 1, fill=self.WHITE, outline=""))
-            self.white_shade.append(self.create_rectangle(x1 + 1, h - 1 - self.key_h * 0.34, x2 - 1, h - 1, fill=self.WHITE_SHADE, outline=""))
-            self.create_text((x1 + x2) / 2, h - 9, text=NATURALS[i].upper(), fill="#6f6683", font=label_font)
+            lip = max(3, self.key_h * 0.075)
+            self.white_shade.append(self._round(x1 + 0.6, top, x2 - 0.6, h - 2, 3,
+                                                fill=self.WHITE_SHADE, outline=""))
+            self.white_ids.append(self._round(x1 + 0.6, top, x2 - 0.6, h - 2 - lip, 3,
+                                              fill=self.WHITE, outline=""))
+            for offset, strength in ((0, 0.65), (2, 0.36), (4, 0.16)):
+                self.create_line(x1 + 1, top + offset, x2 - 1, top + offset,
+                                 width=2, fill=blend(self.WHITE, self.WHITE_SHADE, strength))
+            if cw >= 18:
+                self.create_text((x1 + x2) / 2, h - lip - 12, text=NATURALS[i].upper(),
+                                 fill=blend(self.BLACK, self.WHITE, 0.27), font=label_font)
+        self.black_face = blend(self.BLACK, self.WHITE, 0.09)
         for pos in BLACK_KEYS:
             cx, bw = (pos + 0.5) * cw, cw * 0.62
-            self.black_ids[pos] = self._round(cx - bw / 2, top - 2, cx + bw / 2, top + self.black_h, 3, fill=self.BLACK, outline="#000000")
-            self.create_rectangle(cx - bw / 2 + 3, top + 1, cx + bw / 2 - 3, top + 4, fill="#2d2938", outline="")
-            name = NATURALS[int(pos - 0.5)]
-            self.create_text(cx, top + self.black_h - 8, text=f"{name[0].upper()}#{name[1:]}", fill="#e9e2f3",
-                             font=("Segoe UI", 6 if cw < 44 else 7, "bold"))
+            left, right, bottom = cx - bw / 2, cx + bw / 2, top + self.black_h
+            bevel = min(3, bw * 0.14)
+            self._round(left + 1, top, right + 1, bottom + 2, 3, fill=self.WHITE_SHADE, outline="")
+            self._round(left, top - 2, right, bottom, 3, fill=blend(self.BLACK, "#000000", 0.6), outline="")
+            self.black_ids[pos] = self._round(left + bevel, top - 2, right - bevel, bottom - 5, 2,
+                                              fill=self.black_face, outline="")
+            self.create_line(left + bevel, top, left + bevel, bottom - 8,
+                             fill=blend(self.BLACK, self.WHITE, 0.22))
+            if cw >= 32:
+                name = NATURALS[int(pos - 0.5)]
+                self.create_text(cx, bottom - 11, text=f"{name[0].upper()}#{name[1:]}",
+                                 fill=blend(self.BLACK, self.WHITE, 0.86), font=("Segoe UI", 7, "bold"))
         self.create_line(0, self.fall_h + 1, w, self.fall_h + 1, fill=THEME["ACCENT"], width=2,
                          tags="theme-accent-line")
         if self.players > 1:                                           # which colour is which player
@@ -1981,23 +2015,24 @@ class PianoView(tk.Canvas):
         return c - bw / 2, c + bw / 2
 
     def _note(self, x1, x2, y, color, dt, lane_bg):
-        """A translucent-looking note with a bright leading edge at its exact beat."""
+        """A two-tone falling note whose rounded nose reaches the key on the beat."""
         mid = (x1 + x2) / 2
-        width = max(1.0, x2 - x1)
-        top = y - self.note_h * 1.35
+        width = max(1.0, min((x2 - x1) * 0.8, self.note_h * 1.55))
+        x1, x2 = mid - width / 2, mid + width / 2
+        top = y - self.note_h * 1.8
         fade = clamp(y / 20, 0.35, 1)
         body = blend(lane_bg, color, fade)
         edge = blend(body, "#ffffff", 0.32 + 0.3 * clamp(1 - dt / 0.18, 0, 1))
         if width < 3:
             self.create_line(mid, top, mid, y, fill=body, width=1, tags="n")
             return
-        radius = min(width * 0.32, self.note_h * 0.38)
-        self._round(x1, top, x2, y, radius, fill=blend(lane_bg, body, 0.48),
-                    outline=body, tags="n")
-        lip = min(3, width * 0.35)
-        inset = min(radius, width / 3)
-        self.create_line(x1 + inset, y - lip, x2 - inset, y - lip,
-                         fill=edge, width=lip, capstyle="round", tags="n")
+        radius = min(width * 0.45, self.note_h * 0.58)
+        self._round(x1, top, x2, y, radius, fill=blend(lane_bg, body, 0.44), outline="", tags="n")
+        self._round(x1, top + self.note_h * 0.38, x2, y, radius, fill=body, outline="", tags="n")
+        if width >= 10:
+            shine = x1 + width * 0.22
+            self.create_line(shine, top + self.note_h * 0.75, shine, y - self.note_h * 0.45,
+                             fill=edge, width=2, capstyle="round", tags="n")
 
     def render(self, pos):
         self._pos = pos
@@ -2050,7 +2085,7 @@ class PianoView(tk.Canvas):
             self.itemconfig(self.white_shade[i], fill=blend(self.WHITE_SHADE, hit[1][0], hit[0]) if hit else self.WHITE_SHADE)
         for pos_, rid in self.black_ids.items():
             hit = lit.get(("black", pos_))
-            self.itemconfig(rid, fill=blend(self.BLACK, hit[1][0], hit[0]) if hit else self.BLACK)
+            self.itemconfig(rid, fill=blend(self.black_face, hit[1][0], hit[0]) if hit else self.black_face)
 
 
 def apply_piano_skin(name):
@@ -3519,10 +3554,7 @@ class App:
                      arrowcolor=T["MUTED"], lightcolor=T["BORDER"], darkcolor=T["BORDER"], gripcount=0, arrowsize=12)
         st.map("Vertical.TScrollbar", background=[("active", T["ACCENT_SOFT"]), ("disabled", T["PANEL_DARK"])],
                lightcolor=[("active", T["ACCENT_SOFT"])], darkcolor=[("active", T["ACCENT_SOFT"])])
-        st.configure("Horizontal.TScale", troughcolor=T["PANEL_DARK"], background=T["ACCENT"], bordercolor=T["BORDER"],
-                     lightcolor=T["ACCENT"], darkcolor=T["ACCENT_SOFT"], gripcount=0)
-        st.map("Horizontal.TScale", background=[("active", T["ACCENT_SOFT"])],
-               lightcolor=[("active", T["ACCENT_SOFT"])])
+        self._style_seek_slider(st)
         st.configure("Neon.Horizontal.TProgressbar", troughcolor=T["PANEL_DARK"], background=T["ACCENT"],
                      bordercolor=T["PANEL_DARK"], lightcolor=T["ACCENT"], darkcolor=T["ACCENT"])
         st.configure("TCombobox", fieldbackground=T["PANEL"], background=T["PANEL"], foreground=T["TEXT"],
@@ -3533,6 +3565,15 @@ class App:
         self.root.option_add("*TCombobox*Listbox.background", T["PANEL"])
         self.root.option_add("*TCombobox*Listbox.foreground", T["TEXT"])
         self.root.option_add("*TCombobox*Listbox.selectBackground", T["ACCENT"])
+
+    @staticmethod
+    def _style_seek_slider(style):
+        accent = THEME["ACCENT"]
+        style.configure("Horizontal.TScale", troughcolor=THEME["PANEL_DARK"], background=accent,
+                        bordercolor=THEME["BORDER"], lightcolor=accent, darkcolor=THEME["ACCENT_SOFT"], gripcount=0)
+        states = [("disabled", THEME["BORDER"]), ("pressed", _shade(accent, 0.62)),
+                  ("user1", _shade(accent, 0.78))]
+        style.map("Horizontal.TScale", background=states, lightcolor=states, darkcolor=states)
 
     def _apply_geometry(self):
         m = re.fullmatch(r"(\d+)x(\d+)((?:\+-?\d+|-\d+){2})?", self.settings["geometry"] or "")
@@ -3581,7 +3622,12 @@ class App:
     def _build_ui(self):
         T, root = THEME, self.root
         header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=14, pady=(10, 8))
-        tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left", padx=(0, 10))
+        title = tk.Button(header, text=APP_NAME, command=self.show_about, bg=T["BG"], fg=T["TEXT"],
+                          activebackground=T["PANEL"], activeforeground=T["TEXT"], font=FONT_LARGE,
+                          relief="flat", overrelief="flat", bd=0, padx=2, pady=0, cursor="hand2",
+                          highlightthickness=1, highlightbackground=T["BG"], highlightcolor=T["ACCENT"])
+        title.pack(side="left", padx=(0, 10))
+        Tooltip(title, ("About Growtopia Music Suite", "Click for an overview and playback shortcuts."))
 
         self.menu_btn = make_button(header, "Menu", self._show_main_menu, "secondary", font=FONT_SMALL, padx=10)
         self.menu = self._build_menu(self.menu_btn)
@@ -3604,7 +3650,7 @@ class App:
 
         self.player_selector = Segmented(
             header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
-            lambda: self.set_players(self.players.get()), padx=10, font=FONT_SMALL
+            lambda: self.set_players(self.players.get()), padx=10, font=FONT_SMALL, emphasize_selection=True
         )
         self.player_selector.pack(side="right", padx=(6, 0))
         Tooltip(self.player_selector, ("Players", "Choose how many players the suite will play and arrange windows for."))
@@ -3640,7 +3686,7 @@ class App:
 
         body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
         left = tk.Frame(body, bg=T["BG"], width=300)
-        left.pack(side="left", fill="y")
+        left.pack(side="left", fill="y", padx=(0, 10))
         left.pack_propagate(False)
         self.library = LibraryPanel(left, self)
         self.library.pack(fill="both", expand=True)
@@ -3691,6 +3737,9 @@ class App:
         self.progress_var = tk.DoubleVar(value=0)
         self.progress_scale = ttk.Scale(r, from_=0, to=1, orient="horizontal", variable=self.progress_var, state="disabled")
         self.progress_scale.pack(side="left", fill="x", expand=True, padx=8)
+        self.progress_scale.bind("<Enter>", lambda e: e.widget.state(["user1"]), add="+")
+        self.progress_scale.bind("<Leave>", lambda e: e.widget.state(["!user1"]), add="+")
+        self.progress_scale.bind("<Unmap>", lambda e: e.widget.state(["!user1"]), add="+")
         Tooltip(self.progress_scale, ("Song position", "Drag the slider to seek, or use the piano to scroll through the song."))
         self.progress_scale.bind("<ButtonPress-1>", lambda e: setattr(self, "_seeking", True))
         self.progress_scale.bind("<ButtonRelease-1>", self._on_seek_release)
@@ -3725,7 +3774,7 @@ class App:
     def _apply_view_visibility(self):
         if self.show_library_var.get():
             if not self.library_pane.winfo_manager():
-                self.library_pane.pack(side="left", fill="y", before=self.right_pane)
+                self.library_pane.pack(side="left", fill="y", before=self.right_pane, padx=(0, 10))
         elif self.library_pane.winfo_manager():
             self.library_pane.pack_forget()
 
@@ -3829,27 +3878,34 @@ class App:
 
         appearance = section("Appearance")
         solid_themes = make_menu(appearance)
-        appearance.add_cascade(label="Solid themes", menu=solid_themes,
+        appearance.add_cascade(label="Classic colors", menu=solid_themes,
                                foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
+        scenes = make_menu(appearance)
+        appearance.add_cascade(label="Color scenes", menu=scenes, foreground=T["TEXT"])
         animated_themes = make_menu(appearance)
         appearance.add_cascade(label="Animated themes", menu=animated_themes,
                                foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         for name, palette in THEME_PRESETS:
             label = f"●   {name}"
-            target = animated_themes if name in ANIMATED_THEMES else solid_themes
+            if name in ANIMATED_THEMES:
+                target = animated_themes
+            elif name in ("Classic Purple", "White", "Red", "Orange", "Yellow", "Green", "Blue", "Black & White"):
+                target = solid_themes
+            else:
+                target = scenes
             target.add_command(label=label, foreground=palette["ACCENT"],
                                command=lambda n=name: self.apply_theme(preset=n))
+        action(appearance, "Custom accent…", self.choose_custom_theme)
         appearance.add_separator()
-        action(appearance, "Pick another color…", self.choose_custom_theme)
         piano_menu = make_menu(appearance)
-        appearance.add_cascade(label="Piano key colors…", menu=piano_menu,
+        appearance.add_cascade(label="Keyboard finish", menu=piano_menu,
                                foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         for skin_name in PIANO_SKINS:
             label = f"{skin_name} keys"
             piano_menu.add_radiobutton(label=label, value=skin_name, variable=self.piano_skin_var,
                                        command=lambda n=skin_name: self.set_piano_skin(n))
         note_menu = make_menu(appearance)
-        appearance.add_cascade(label="Falling-note colors…", menu=note_menu,
+        appearance.add_cascade(label="Falling-note palette", menu=note_menu,
                                foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         note_menu.add_radiobutton(
             label="Match app theme", value="Match app theme", variable=self.player_palette_var,
@@ -3864,6 +3920,16 @@ class App:
 
         self._refresh_toggles()
         return menu
+
+    def show_about(self):
+        messagebox.showinfo(
+            f"About {APP_NAME}",
+            "Import a MIDI file and play it in Growtopia with one to four players. "
+            "Each player uses a note map to match the song to notes in their game window.\n\n"
+            "Playback shortcuts\n9   Start     8   Pause or resume     0   Stop\n"
+            "− / =   Change tempo     F10   Emergency stop",
+            parent=self.root,
+        )
 
     def _show_main_menu(self):
         self.menu.tk_popup(self.menu_btn.winfo_rootx(),
@@ -3909,9 +3975,7 @@ class App:
         apply_accent(color)
         try:
             style = ttk.Style(self.root)
-            style.configure("Horizontal.TScale", background=THEME["ACCENT"], lightcolor=THEME["ACCENT"],
-                            darkcolor=THEME["ACCENT_SOFT"])
-            style.map("Horizontal.TScale", background=[("active", THEME["ACCENT_SOFT"])])
+            self._style_seek_slider(style)
             style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
                       foreground=[("selected", contrast_text(THEME["ACCENT_SOFT"]))])
             for widget in self._accent_widgets:
@@ -4057,6 +4121,7 @@ class App:
     def after_tracks_changed(self):
         n = self.n_tracks()
         d = self.engine.duration
+        self._update_controls(self.engine.state)
         self.progress_scale.config(to=max(d, 1.0), state="normal" if d > 0 else "disabled")
         self.progress_var.set(0)
         self.lbl_total.config(text=fmt_time(d))
