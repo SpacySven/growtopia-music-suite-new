@@ -201,7 +201,7 @@ def unique_group(folder, stem, n):
     return [folder / f"{name}_player{i}.json" for i in range(1, n + 1)]
 
 
-def variant_paths(folder, stem, parts):
+def variant_paths(folder, stem, parts, replace_same_name=False):
     """Use the same name when every generated part is identical; otherwise add (2), (3), etc."""
     folder = Path(folder)
     count = len(parts)
@@ -225,6 +225,8 @@ def variant_paths(folder, stem, parts):
                     return paths
             except (OSError, ValueError, json.JSONDecodeError):
                 pass
+        if replace_same_name and any(exists):
+            return paths
         variant += 1
 
 
@@ -327,6 +329,8 @@ class Settings:
         "favorites": [],                  # favorite song/map paths
         "favorites_only": False,           # show only starred songs and maps
         "allow_song_delete": False,         # expose permanent song deletion in the library menu
+        "replace_same_name": False,          # replace different MIDI data at an existing generated name
+        "generate_all_player_versions": True, # save all player-count variants
     }
 
     def __init__(self, path=None):
@@ -2847,7 +2851,7 @@ class PlayerBox(tk.Frame):
         total = len(tr.song.events) if tr.song else 0
         self.lbl_count.config(text=f"{tr.played}/{total}" if total else "")
 class MidiImportDialog(tk.Toplevel):
-    """Choose the version to open, then save all four player-count variants."""
+    """Choose which player count to open; Menu controls whether all four versions are saved."""
     DESC = {
         "balanced": ("Chords stay together and fast runs are shared between players.",
                      "Keeps the timing. Notes that cannot be clicked in time are left out."),
@@ -2882,7 +2886,8 @@ class MidiImportDialog(tk.Toplevel):
 
         row = tk.Frame(self, bg=THEME["CARD"]); row.pack(fill="x", padx=18, pady=(14, 0))
         tk.Label(row, text="Open after import", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT_BOLD, width=16, anchor="w").pack(side="left")
-        Tooltip(row, ("All player versions are saved", "The selected count is the version that opens now. Versions for 1, 2, 3, and 4 players are all generated."))
+        Tooltip(row, ("Import options are in Menu",
+                       "Choose whether MIDI import saves all player counts. The selected count opens now."))
         Segmented(row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, self._players_changed, padx=14,
                   font=FONT).pack(side="left")
 
@@ -2971,12 +2976,16 @@ class MidiImportDialog(tk.Toplevel):
             songs, stem = self.app.songs_dir(), safe_filename(self.path.stem, "song")
             variants = {}
             backups = {}
+            generate_all = self.app.generate_all_player_versions_var.get()
+            counts_to_generate = (1, 2, 3, 4) if generate_all else (n,)
             try:
-                for count in (1, 2, 3, 4):
+                for count in counts_to_generate:
                     res = convert_midi(self.path, count, style, gap_single if count == 1 else gap_multi,
                                        self.drums.get(), 1.0 / speed, shift / 1000.0, stretch)
                     base = f"{stem} [{count}P] - {STYLE_LABELS[style]}"
-                    files = variant_paths(songs, base, res.parts)
+                    files = variant_paths(
+                        songs, base, res.parts, replace_same_name=self.app.replace_same_name_var.get()
+                    )
                     variants[count] = (files, res)
                 # Preserve prior files until every generated file has been written.
                 for files, res in variants.values():
@@ -2998,7 +3007,7 @@ class MidiImportDialog(tk.Toplevel):
             messagebox.showerror("Could not import", str(e), parent=self)
             return
         self.destroy()
-        self.app.finish_import(files, res, generated_counts=(1, 2, 3, 4))
+        self.app.finish_import(files, res, generated_counts=(1, 2, 3, 4) if generate_all else ())
 
 
 class App:
@@ -3025,6 +3034,10 @@ class App:
         self.hotkeys_var = tk.BooleanVar(value=bool(self.settings["hotkeys"]))
         self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
         self.allow_song_delete_var = tk.BooleanVar(value=bool(self.settings["allow_song_delete"]))
+        self.replace_same_name_var = tk.BooleanVar(value=bool(self.settings["replace_same_name"]))
+        self.generate_all_player_versions_var = tk.BooleanVar(
+            value=bool(self.settings["generate_all_player_versions"])
+        )
         self.hotkeys_on = self.hotkeys_var.get()
         self.calibrator = None
         self.maps = []
@@ -3229,6 +3242,9 @@ class App:
         toggle("Hotkeys (9 8 0 - =). F10 always stops", self.hotkeys_var, self._on_hotkeys_toggle)
         toggle("Resize game windows to their map when starting", self.fixsize_var, self._on_fixsize)
         toggle("Allow deleting songs", self.allow_song_delete_var, self._on_song_delete_toggle)
+        toggle("Replace same-name songs on MIDI import", self.replace_same_name_var, self._on_midi_import_options)
+        toggle("Generate all player versions on MIDI import", self.generate_all_player_versions_var,
+               self._on_midi_import_options)
         menu.add_separator()
         theme = tk.Menu(menu, tearoff=0, bg=T["PANEL"], fg=T["TEXT"], activebackground=T["ACCENT"],
                         activeforeground=contrast_text(T["ACCENT"]), font=FONT, bd=0)
@@ -3817,6 +3833,11 @@ class App:
 
     def _on_song_delete_toggle(self):
         self.settings["allow_song_delete"] = bool(self.allow_song_delete_var.get())
+        self.settings.save()
+
+    def _on_midi_import_options(self):
+        self.settings["replace_same_name"] = bool(self.replace_same_name_var.get())
+        self.settings["generate_all_player_versions"] = bool(self.generate_all_player_versions_var.get())
         self.settings.save()
 
     def _on_hotkeys_toggle(self):
