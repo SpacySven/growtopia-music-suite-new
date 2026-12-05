@@ -6,7 +6,7 @@
 #   AUTHOR: SpacySven
 #   VERSION: 12.0
 #
-#   - 1, 2 or 3 players. One piano shows every player in its own colour
+#   - One to four players. One piano shows every player in its own colour
 #   - Song list with player-count and style filters; maps load by right-click
 #   - MIDI import with three styles. "Balanced" keeps chords together, shares
 #     fast runs between players and slows a part down rather than losing notes
@@ -650,7 +650,7 @@ def read_json(path):
         return json.load(f)
 
 
-def read_any(path):
+def read_any(path, *, allow_silent_part=False):
     """Load a .json file and work out whether it is a song or a note map.
     Returns ("song", SongData) or ("map", NoteMap); raises ValueError if neither."""
     try:
@@ -658,6 +658,8 @@ def read_any(path):
     except Exception as e:
         raise ValueError(f"Could not read {Path(path).name}: {e}")
     if isinstance(data, list):
+        if allow_silent_part and not data and PLAYER_SUFFIX.fullmatch(Path(path).stem):
+            return "song", SongData("timed-notes", [])
         return "song", parse_song(data)
     if isinstance(data, dict):
         return "map", NoteMap.from_json(data)
@@ -698,7 +700,7 @@ def scan_library(roots, max_files=1500, max_bytes=3_000_000, max_depth=3):
                     count += 1
                     if count > max_files:
                         return songs, maps
-                    kind, obj = read_any(p)
+                    kind, obj = read_any(p, allow_silent_part=True)
                 except Exception:
                     continue
                 if kind == "song":
@@ -714,7 +716,7 @@ def scan_library(roots, max_files=1500, max_bytes=3_000_000, max_depth=3):
 
 
 PLAYER_SUFFIX = re.compile(r"^(?P<base>.+)_player(?P<n>[1234])$", re.IGNORECASE)
-PLAYER_VARIANT_SUFFIX = re.compile(r"\s+\[[1-4]P\]", re.IGNORECASE)
+PLAYER_VARIANT_SUFFIX = re.compile(r"\s+\[([1-4])P\]$", re.IGNORECASE)
 
 
 # ---------------------------
@@ -726,7 +728,8 @@ def _win_id(w):
 
 
 def win_rect(w):
-    return (int(w.left), int(w.top), int(w.width), int(w.height))
+    # PyGetWindow's box reads the entire rectangle in one OS call.
+    return tuple(map(int, w.box))
 
 
 def list_game_windows():
@@ -1217,10 +1220,10 @@ def locate_window(track, used, restore=False, fix_size=False):
             except Exception:
                 pass
         if saved and (abs(ww - saved["width"]) > 2 or abs(hh - saved["height"]) > 2):
-            return {"window": w, "origin": (l, t), "level": "warn",
+            return {"window": w, "origin": (l, t), "rect": (l, t, ww, hh), "level": "warn",
                     "text": f"Game window is {ww}x{hh} but the map was made at "
                             f"{int(saved['width'])}x{int(saved['height'])}. Notes may be off."}
-        return {"window": w, "origin": (l, t), "level": "ok", "resized": resized,
+        return {"window": w, "origin": (l, t), "rect": (l, t, ww, hh), "level": "ok", "resized": resized,
                 "text": f"Game window found ({ww}x{hh}) at {l}, {t}."}
 
     # absolute map (old style) or recorded clicks: positions are fixed on screen
@@ -1248,6 +1251,9 @@ class Engine:
         self.end_reason = ""            # "finished" | "stopped" | "failsafe" | "error: ..."
         self.fix_size = True            # resize a window to its map's size when starting
         self.messages = queue.Queue()   # (level, text) from the worker thread
+        self.completions = queue.Queue()  # (generation, end reason), delivered even between UI frames
+        self._targets = {}                # Track -> (original window object, accepted rectangle)
+        self.pause_reason = ""
         self._gen = 0
         self._seek_req = None
         self._lock = threading.Lock()
@@ -1293,8 +1299,7 @@ class Engine:
     def start(self):
         with self._lock:
             if self.state == self.PAUSED:
-                self.state = self.PLAYING
-                return True
+                return self._resume_locked()
             if self.state != self.IDLE:
                 return False
             if self.pos >= self.duration:
@@ -1303,6 +1308,8 @@ class Engine:
             gen = self._gen
             self._seek_req = None
             self.end_reason = ""
+            self.pause_reason = ""
+            self._targets = {}
             self.state = self.PLAYING
             threading.Thread(target=self._run, args=(gen,), daemon=True).start()
             return True
@@ -1310,9 +1317,51 @@ class Engine:
     def toggle_pause(self):
         with self._lock:
             if self.state == self.PLAYING:
+                self.pause_reason = ""
                 self.state = self.PAUSED
             elif self.state == self.PAUSED:
-                self.state = self.PLAYING
+                return self._resume_locked()
+
+    def _resume_locked(self):
+        if not self._check_targets(self._targets, resume=True):
+            return False
+        self.pause_reason = ""
+        self.state = self.PLAYING
+        return True
+
+    def _check_targets(self, tracks, resume=False):
+        """Check the originally bound handles. Called under the playback lock."""
+        updates = {}
+        for track in tracks:
+            target = self._targets.get(track)
+            if target is None:  # Legacy screen recordings may start without a bound window.
+                continue
+            window, expected = target
+            try:
+                rect = win_rect(window) if window.visible and not window.isMinimized else None
+            except Exception:
+                rect = None
+            if rect == expected:
+                continue
+            relative = track.song.needs_map and track.notemap and track.notemap.relative
+            if rect and resume and relative and rect[2:] == expected[2:]:
+                updates[track] = (window, rect)
+                continue
+            if rect is None:
+                why = "window unavailable. Restore it and resume, or stop to select a new window."
+            elif rect[2:] != expected[2:]:
+                why = f"window resized. Restore {expected[2]}×{expected[3]} and resume."
+            elif relative:
+                why = "window moved. Resume to use its new position."
+            else:
+                why = "window moved. Return it to its original position and resume."
+            self.pause_reason = f"Paused — {track.label}: {why}"
+            self.state = self.PAUSED
+            return False
+        for track, (window, rect) in updates.items():
+            self._targets[track] = (window, rect)
+            track.origin = rect[:2]
+        return True
 
     def stop(self, reason="stopped"):
         with self._lock:
@@ -1338,21 +1387,34 @@ class Engine:
     def _post(self, level, text):
         self.messages.put((level, text))
 
-    def _prepare(self, active):
-        used, to_focus = set(), []
+    def _prepare(self, active, gen):
+        used, to_focus, targets = set(), [], {}
         for tr in active:
+            if gen != self._gen:
+                return
             info = locate_window(tr, used, restore=True, fix_size=self.fix_size)
             if info["window"] is None and tr.song.needs_map and tr.notemap and tr.notemap.relative:
                 raise RuntimeError(f"{tr.label}: {info['text']}")
-            tr.origin, tr.window_info = info["origin"], info
+            with self._lock:
+                if gen != self._gen:
+                    return
+                tr.origin, tr.window_info = info["origin"], info
             if info.get("resized"):
                 self._post("info", f"{tr.label}: window resized to match its note map.")
             if info["window"] is not None:
+                window = info["window"]
+                targets[tr] = (window, info.get("rect") or win_rect(window))
                 used.add(_win_id(info["window"]))
                 to_focus.append(info["window"])
             if info["level"] != "ok":
                 self._post("warn", f"{tr.label}: {info['text']}")
+        with self._lock:
+            if gen != self._gen:
+                return
+            self._targets = targets
         for w in to_focus:
+            if gen != self._gen:
+                return
             focus_window(w)
         if to_focus:
             time.sleep(0.35)
@@ -1373,7 +1435,9 @@ class Engine:
         reason, errors = "finished", 0
         try:
             active = self.active
-            self._prepare(active)
+            self._prepare(active, gen)
+            if gen != self._gen:
+                return
             events = []
             for order, tr in enumerate(active):
                 for t, kind, val in tr.song.events:
@@ -1385,6 +1449,7 @@ class Engine:
             i = bisect.bisect_left(times, pos - 1e-9)
             self._recount(active, pos)
             last = time.perf_counter()
+            next_window_check = last
             halted = False
             while gen == self._gen and not halted:
                 req = self._seek_req
@@ -1400,6 +1465,13 @@ class Engine:
                     last = time.perf_counter()
                     continue
                 now = time.perf_counter()
+                if now >= next_window_check:
+                    next_window_check = now + 0.05
+                    with self._lock:
+                        if gen != self._gen:
+                            return
+                        if not self._check_targets(active):
+                            continue
                 pos += (now - last) * self.tempo        # tempo changes apply smoothly
                 last = now
                 self.pos = pos
@@ -1407,10 +1479,15 @@ class Engine:
                        and self._seek_req is None and self.state == self.PLAYING):
                     _, _, tr, kind, val = events[i]
                     try:
-                        xy = val if kind == "pos" else tr.xy(val)
-                        if xy is not None:
-                            do_click(xy[0], xy[1])
-                        tr.played += 1
+                        with self._lock:
+                            if gen != self._gen or self.state != self.PLAYING or self._seek_req is not None:
+                                break
+                            if not self._check_targets((tr,)):
+                                break  # Leave i at this note until the user resumes.
+                            xy = val if kind == "pos" else tr.xy(val)
+                            if xy is not None:
+                                do_click(xy[0], xy[1])
+                            tr.played += 1
                         errors = 0
                     except Exception as e:
                         if is_failsafe(e):
@@ -1443,6 +1520,7 @@ class Engine:
                     self.state = self.IDLE
                     self.pos = 0.0
                     self.end_reason = reason
+                    self.completions.put((gen, reason))
 
 
 # ---------------------------
@@ -1474,7 +1552,8 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
     bg, fg, hover = look(kind)
     b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=hover,
                   activeforeground=fg, disabledforeground="#4d4559", relief="flat", bd=0,
-                  padx=padx, pady=5, cursor="hand2", font=font, highlightthickness=0, width=width or 0)
+                  padx=padx, pady=5, cursor="hand2", font=font, highlightthickness=1,
+                  highlightbackground=parent.cget("bg"), highlightcolor=THEME["TEXT"], width=width or 0)
     b._look = (bg, hover)
 
     def restyle(new_kind):
@@ -1494,7 +1573,7 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
     b.restyle_accent = restyle_accent
 
     def set_enabled(enabled, kind_when_enabled):
-        b.config(state="normal" if enabled else "disabled")
+        b.config(state="normal" if enabled else "disabled", cursor="hand2" if enabled else "arrow")
         restyle(kind_when_enabled if enabled else "disabled")
     b.set_enabled = set_enabled
     b.bind("<Enter>", lambda e: b.config(bg=b._look[1]) if str(b["state"]) == "normal" else None)
@@ -1555,7 +1634,7 @@ def apply_accent(color):
 
 
 def apply_theme_preset(name):
-    """Solid themes change accents and text; animated themes also recolor the app surfaces."""
+    """Keep solid themes on neutral surfaces and use the preset palette for animated themes."""
     palette = next((colors for title, colors in THEME_PRESETS if title == name), None)
     if palette is None:
         return False
@@ -1570,55 +1649,38 @@ def apply_theme_preset(name):
 
 def apply_custom_palette(palette):
     """Restore saved surface colors for the custom accent selection."""
+    THEME.update(DARK_BASE_THEME)
     if not isinstance(palette, dict):
         return
-    for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED"):
+    for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER"):
         color = palette.get(key)
         if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             THEME[key] = color
 
 
 def _tip_window(owner, content, x, y):
-    """Create a hover card near its target and keep it fully inside one monitor."""
+    """Place help inside its own window, including on monitors left of the primary screen."""
     title, detail = content if isinstance(content, tuple) else (content, "")
-    if not title:
+    if not title or not owner.winfo_ismapped():
         return None
-    tip = tk.Toplevel(owner)
-    tip.overrideredirect(True)
-    tip.withdraw()
-    try:
-        tip.attributes("-topmost", True)
-    except tk.TclError:
-        pass
-    frame = tk.Frame(tip, bg=THEME["BORDER"], padx=1, pady=1); frame.pack()
-    inner = tk.Frame(frame, bg=THEME["PANEL"], padx=10, pady=6); inner.pack()
-    tk.Label(inner, text=title, bg=THEME["PANEL"], fg=THEME["TEXT"], font=FONT_BOLD, wraplength=380,
-             justify="left").pack(anchor="w")
-    if detail:
-        tk.Label(inner, text=detail, bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT_SMALL, wraplength=380,
-                 justify="left").pack(anchor="w")
+    host = owner.winfo_toplevel()
+    width, height = host.winfo_width(), host.winfo_height()
+    x, y = x - host.winfo_rootx(), y - host.winfo_rooty()
+    tip = tk.Frame(host, bg=THEME["PANEL"], highlightthickness=1,
+                   highlightbackground=THEME["BORDER"], padx=10, pady=6)
+    wrap = max(60, min(360, width - 40))
+    for value, font, color in ((title, FONT_BOLD, THEME["TEXT"]), (detail, FONT_SMALL, THEME["MUTED"])):
+        if value:
+            tk.Label(tip, text=value, bg=THEME["PANEL"], fg=color, font=font,
+                     wraplength=wrap, justify="left").pack(anchor="w")
     tip.update_idletasks()
-    width, height = tip.winfo_width(), tip.winfo_height()
-    x, y = int(x) + 14, int(y) + 18
-    monitors = monitor_rects(owner)
-    rect = next((r for r in monitors if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]), None)
-    if rect is None:
-        rect = min(monitors, key=lambda r: max(r[0] - x, 0, x - r[0] - r[2]) ** 2
-                   + max(r[1] - y, 0, y - r[1] - r[3]) ** 2)
-    left, top, screen_w, screen_h = rect
-    margin = 8
-    if x + width > left + screen_w - margin:
-        x -= width + 28
-    if y + height > top + screen_h - margin:
-        y -= height + 36
-    x = max(left + margin, min(x, left + screen_w - width - margin))
-    y = max(top + margin, min(y, top + screen_h - height - margin))
-    try:
-        tip.geometry(f"{x:+d}{y:+d}")
-    except tk.TclError:
-        tip.geometry(f"+{max(8, owner.winfo_toplevel().winfo_rootx() + 8)}"
-                     f"+{max(8, owner.winfo_toplevel().winfo_rooty() + 8)}")
-    tip.deiconify()
+    w, h = tip.winfo_reqwidth(), tip.winfo_reqheight()
+    top = y + 18 if y + 18 + h <= height - 4 else y - 10 - h
+    if top < 4 or w > width - 8:
+        tip.destroy()
+        return None
+    tip.place(x=clamp(x + 12, 4, width - w - 4), y=top)
+    tip.lift()
     return tip
 
 
@@ -1632,6 +1694,8 @@ class Tooltip:
         widget.bind("<Enter>", self._arm, add="+")
         widget.bind("<Leave>", self._leave, add="+")
         widget.bind("<ButtonPress>", self._leave, add="+")
+        widget.bind("<Unmap>", self._leave, add="+")
+        widget.bind("<Destroy>", self._leave, add="+")
 
     def _arm(self, _e=None):
         self._leave()
@@ -1672,6 +1736,8 @@ class TreeTooltip:
         tree.bind("<Leave>", lambda e: self._clear(), add="+")
         tree.bind("<ButtonPress>", lambda e: self._clear(), add="+")
         tree.bind("<MouseWheel>", lambda e: self._clear(), add="+")
+        tree.bind("<Unmap>", lambda e: self._clear(), add="+")
+        tree.bind("<Destroy>", lambda e: self._clear(), add="+")
 
     def _motion(self, e):
         row = self.tree.identify_row(e.y)
@@ -1680,12 +1746,14 @@ class TreeTooltip:
         self._clear()
         self._row = row
         if row:
-            self._job = self.tree.after(self.delay, lambda r=row, x=e.x_root, y=e.y_root: self.show(r, x, y))
+            self._job = self.tree.after(self.delay, lambda: self.show(row))
 
-    def show(self, row, x, y):
+    def show(self, row):
         self._job = None
         self.close()
-        self.tip = _tip_window(self.tree, self.lookup(row), x, y)
+        x, y = self.tree.winfo_pointerxy()
+        if self.tree.identify_row(y - self.tree.winfo_rooty()) == row:
+            self.tip = _tip_window(self.tree, self.lookup(row), x, y)
 
     def close(self):
         if self.tip is not None:
@@ -1724,8 +1792,13 @@ class Segmented(tk.Frame):
                                cursor="hand2", highlightthickness=0)
             b.pack(side="left", padx=(0, 1))
             self.buttons[value] = b
-        variable.trace_add("write", lambda *a: self._refresh())
+        self._selection_trace = variable.trace_add("write", lambda *_: self._refresh())
+        self.bind("<Destroy>", self._remove_trace, add="+")
         self._refresh()
+
+    def _remove_trace(self, event):
+        if event.widget is self:
+            self.variable.trace_remove("write", self._selection_trace)
 
     def _refresh(self):
         try:
@@ -1761,8 +1834,13 @@ class ToggleSwitch(tk.Frame):
         self.state_label.pack(side="left", padx=(6, 0))
         for w in (self.canvas, self.state_label):
             w.bind("<Button-1>", self._click)
-        variable.trace_add("write", lambda *a: self._draw())
+        self._selection_trace = variable.trace_add("write", lambda *_: self._draw())
+        self.bind("<Destroy>", self._remove_trace, add="+")
         self._draw()
+
+    def _remove_trace(self, event):
+        if event.widget is self:
+            self.var.trace_remove("write", self._selection_trace)
 
     def _draw(self):
         try:
@@ -2233,7 +2311,7 @@ class Calibrator(tk.Toplevel):
         self.steps, self.step, self.points = [], 0, {}
         self.q = queue.Queue()
         self._listener = None
-        self._testing = False
+        self._test_cancel = None
         self._label_job = None
 
         tk.Label(self, text="New note map", bg=THEME["CARD"], fg=THEME["TEXT"],
@@ -2575,8 +2653,10 @@ class Calibrator(tk.Toplevel):
                     self.lbl_finish.config(text=item[1], fg=THEME["WARNING"])
                     if not self.lbl_finish.winfo_ismapped():
                         self.lbl_finish.pack(fill="x", pady=(0, 8), before=self.f_finish.winfo_children()[1])
-                elif item[0] == "test_done" and self.overlay is not None and self.page == "grid":
-                    self.overlay.show()
+                elif item[0] == "test_done" and item[1] is self._test_cancel:
+                    self._test_cancel = None
+                    if self.overlay is not None and self.page == "grid":
+                        self.overlay.show()
         except queue.Empty:
             pass
         except tk.TclError:
@@ -2593,12 +2673,12 @@ class Calibrator(tk.Toplevel):
         return dict(self.notes), self.win_obj
 
     def _test_play(self):
-        if self._testing:
+        if self._test_cancel is not None:
             return
         notes, win = self._current()
         if not notes:
             return
-        self._testing = True
+        cancel = self._test_cancel = threading.Event()
         if self.overlay is not None and self.page == "grid":
             self.overlay.hide()                       # so the clicks reach the game
 
@@ -2606,22 +2686,23 @@ class Calibrator(tk.Toplevel):
             try:
                 if win is not None:
                     focus_window(win)
-                    time.sleep(0.4)
+                    cancel.wait(0.4)
                 for name in ALL_NOTES:
-                    if not self._testing:
+                    if cancel.is_set():
                         break
                     if name in notes:
                         do_click(*notes[name])
-                        time.sleep(0.30)
+                        cancel.wait(0.30)
             except Exception as e:
                 self.q.put(("msg", "Emergency stop." if is_failsafe(e) else f"Test failed: {e}"))
             finally:
-                self._testing = False
-                self.q.put(("test_done",))
+                self.q.put(("test_done", cancel))
         threading.Thread(target=run, daemon=True).start()
 
     def _stop_test(self):
-        self._testing = False
+        cancel = self._test_cancel
+        if cancel is not None:
+            cancel.set()
 
     def _save(self):
         notes, win = self._current()
@@ -2655,7 +2736,9 @@ class Calibrator(tk.Toplevel):
         self.close()
 
     def close(self):
-        self._testing = False
+        self._stop_test()
+        if self.app.calibrator is self:
+            self.app.calibrator = None
         if self.overlay is not None:
             self.overlay.destroy()
             self.overlay = None
@@ -2709,9 +2792,10 @@ class SongEntry:
         display_base = STYLE_TAG.sub("", base).strip()
         self.name = PLAYER_VARIANT_SUFFIX.sub("", display_base).strip() or display_base or base
         self.style = style_of(base)
-        self.parts = dict(parts)                        # {player number (1-3): LibraryEntry}
-        self.count = max(self.parts)
-        self.path = self.parts[min(self.parts)].path
+        self.parts = dict(parts)                        # Includes silent slots for file management.
+        variant = PLAYER_VARIANT_SUFFIX.search(display_base)
+        self.count = max(max(parts), int(variant[1]) if variant else 1)
+        self.path = next(e.path for _, e in sorted(parts.items()) if e.info[0])
         self.duration = max(e.info[1] for e in self.parts.values())
         self.notes = sum(e.info[0] for e in self.parts.values())
         self.mtime = max(e.mtime for e in self.parts.values())
@@ -2721,12 +2805,12 @@ class SongEntry:
         bits = [who, STYLE_NAMES[self.style] or "no style", fmt_time(self.duration), f"{self.notes} notes"]
         return ", ".join(bits)
 
-    def files(self):
-        return {n: e.path for n, e in self.parts.items()}
+    def files(self, *, include_silent=False):
+        return {n: e.path for n, e in self.parts.items() if include_silent or e.info[0]}
 
 
 def group_songs(entries):
-    """Fold name_player1 / name_player2 / name_player3 files into one entry each."""
+    """Group numbered player files from the same directory into one library entry."""
     groups, singles = {}, []
     for e in entries:
         m = PLAYER_SUFFIX.match(e.path.stem)
@@ -2736,7 +2820,8 @@ def group_songs(entries):
             g["parts"][int(m.group("n"))] = e
         else:
             singles.append(SongEntry(e.path.stem, {1: e}))
-    out = singles + [SongEntry(g["base"], g["parts"]) for g in groups.values()]
+    out = singles + [SongEntry(g["base"], g["parts"]) for g in groups.values()
+                     if any(e.info[0] for e in g["parts"].values())]
     out.sort(key=lambda s: (s.name.lower(), s.count, s.style))
     return out
 
@@ -2747,7 +2832,7 @@ def retag_song(entry, style):
     base = STYLE_TAG.sub("", entry.base).strip()
     new_base = base + (f" - {STYLE_LABELS[style]}" if style else "")
     moves = []
-    for n, path in sorted(entry.files().items()):
+    for n, path in sorted(entry.files(include_silent=True).items()):
         multi = PLAYER_SUFFIX.match(path.stem) is not None
         target = path.with_name(f"{new_base}_player{n}.json" if multi else f"{new_base}.json")
         if target != path and target.exists():
@@ -3324,6 +3409,8 @@ class App:
         self.song_queue = []
         self._queue_window = None
         self._queue_listbox = None
+        self._queue_after = None
+        self._closing = False
         self.cmd_q = queue.Queue()
         self.players = tk.IntVar(value=int(self.settings["players"]))
         self.loop_var = tk.BooleanVar(value=bool(self.settings["loop"]))
@@ -3361,9 +3448,10 @@ class App:
         self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
         self._setup_style()
         self._build_ui()
-        self._apply_geometry()
         self.set_players(self.players.get(), save=False)
+        self._apply_geometry()
         self.fit_height(initial=True)
+        root.bind("<Configure>", self._on_root_configure)
         self.set_tempo(self.tempo)
         self.root.attributes("-topmost", self.topmost_var.get())
         self.refresh_library()
@@ -3398,7 +3486,8 @@ class App:
         st.layout("Lib.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         st.configure("Lib.Treeview.Heading", background=T["PANEL_DARK"], foreground=T["MUTED"], relief="flat",
                      font=FONT_SMALL, borderwidth=0)
-        st.map("Lib.Treeview", background=[("selected", T["ACCENT_SOFT"])], foreground=[("selected", "#ffffff")])
+        st.map("Lib.Treeview", background=[("selected", T["ACCENT_SOFT"])],
+               foreground=[("selected", contrast_text(T["ACCENT_SOFT"]))])
         st.map("Lib.Treeview.Heading", background=[("active", T["PANEL_DARK"])])
         st.configure("Vertical.TScrollbar", background=T["BORDER"], troughcolor=T["PANEL_DARK"], bordercolor=T["PANEL_DARK"],
                      arrowcolor=T["MUTED"], lightcolor=T["BORDER"], darkcolor=T["BORDER"], gripcount=0, arrowsize=12)
@@ -3420,14 +3509,13 @@ class App:
         self.root.option_add("*TCombobox*Listbox.selectBackground", T["ACCENT"])
 
     def _apply_geometry(self):
-        m = re.fullmatch(r"(\d+)x(\d+)(\+-?\d+\+-?\d+)?", self.settings["geometry"] or "")
-        if m and int(m.group(1)) >= 700:
+        m = re.fullmatch(r"(\d+)x(\d+)((?:\+-?\d+|-\d+){2})?", self.settings["geometry"] or "")
+        if m and int(m.group(1)) >= 520:
             width, height = int(m.group(1)), int(m.group(2))
             if width < self.root.winfo_screenwidth() - 8 or height < self.root.winfo_screenheight() - 60:
                 self._width, self._height, self._pos = width, height, m.group(3) or ""
             else:
                 self._width, self._height, self._pos = 1100, 0, ""
-        self.root.bind("<Configure>", self._on_root_configure)
 
     def _on_root_configure(self, e):
         if e.widget is not self.root or e.width <= 300 or e.height <= 200:
@@ -3446,9 +3534,9 @@ class App:
         """Ensure content fits without resetting a user's current window size."""
         try:
             self.root.update_idletasks()
-            rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+            rh = self.root.winfo_reqheight()
             if initial:
-                self._width = max(self._width, rw)
+                self._width = min(self._width, max(520, self.root.winfo_screenwidth() - 32))
                 target_h = max(self._height, rh)
                 self.root.minsize(520, rh)
                 self.root.geometry(f"{max(520, self._width)}x{target_h}{self._pos}")
@@ -3471,7 +3559,6 @@ class App:
 
         self.menu_btn = make_button(header, "Menu", self._show_main_menu, "secondary", font=FONT_SMALL, padx=10)
         self.menu = self._build_menu(self.menu_btn)
-        Tooltip(self.menu_btn, ("Menu", "Settings, themes, and view options. Hover an option for a help box."))
         self.menu_btn.pack(side="right", padx=(6, 0))
 
         self.remember_btn = make_button(header, "Save positions", self.remember_positions,
@@ -3644,30 +3731,28 @@ class App:
 
     def _build_menu(self, parent):
         T = THEME
-        self._menu_help, self._menu_help_menus = {}, []
+        self._settings_menus = []
 
         def make_menu(owner):
             result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg="#ffffff",
-                             activebackground=T["ACCENT"], activeforeground="#ffffff",
+                             activebackground=T["ACCENT"], activeforeground=contrast_text(T["ACCENT"]),
                              font=FONT, bd=0, selectcolor=T["SUCCESS"])
-            self._menu_help_menus.append(result)
+            self._settings_menus.append(result)
             return result
 
         menu = make_menu(parent)
         self._toggles = []
 
-        def section(title, help_text):
+        def section(title):
             child = make_menu(menu)
-            menu.add_cascade(label=title, menu=child, foreground="#ffffff", activeforeground="#ffffff")
-            self._menu_help[title] = help_text
+            menu.add_cascade(label=title, menu=child, foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
             return child
 
-        def action(target, label, command, help_text):
+        def action(target, label, command):
             target.add_command(label=label, command=command)
-            self._menu_help[label] = help_text
 
-        def toggle(target, label, var, command, help_text):
-            """Add an on/off entry and describe it when the user hovers over it."""
+        def toggle(target, label, var, command):
+            """Keep the toggle indicator in sync with its setting."""
             last = target.index("end")
             idx = 0 if last is None else last + 1
 
@@ -3678,101 +3763,68 @@ class App:
 
             target.add_command(label=label, command=flip)
             self._toggles.append((target, idx, label, var))
-            self._menu_help[label] = help_text
 
-        playback = section("Playback", "Playback preferences and keyboard controls.")
-        toggle(playback, "Keep Music Suite on top", self.topmost_var, self._on_topmost,
-               "Keeps the Music Suite above other windows.")
-        toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle,
-               "Lets the playback keys work while another window is focused.")
+        playback = section("Playback")
+        toggle(playback, "Keep Music Suite on top", self.topmost_var, self._on_topmost)
+        toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle)
 
-        view = section("View", "Show or hide the song library and player boxes.")
-        toggle(view, "Show library panel", self.show_library_var, self._apply_view_visibility,
-               "Shows or hides the song and note-map lists.")
-        toggle(view, "Show player boxes", self.show_player_boxes_var, self._apply_view_visibility,
-               "Shows or hides the player song, map, and window details.")
-        action(view, "Reset layout", self.reset_view_layout,
-               "Shows the song library and player boxes again.")
+        view = section("View")
+        toggle(view, "Show library panel", self.show_library_var, self._apply_view_visibility)
+        toggle(view, "Show player boxes", self.show_player_boxes_var, self._apply_view_visibility)
+        action(view, "Reset layout", self.reset_view_layout)
 
-        windows = section("Game windows", "Arrange and open Growtopia game windows.")
-        toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize,
-               "Resizes a game window to match the note-map dimensions when playback starts.")
-        action(windows, "Open Growtopia instances…", self.open_instances_menu,
-               "Opens the launcher choices for 2, 3, or 4 game instances.")
-        action(windows, "Arrange windows", self.arrange_windows,
-               "Moves open Growtopia windows to their remembered positions.")
-        action(windows, "Remember current positions", self.remember_positions,
-               "Saves the current locations and sizes for Arrange windows.")
+        windows = section("Game windows")
+        toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize)
+        action(windows, "Open Growtopia instances…", self.open_instances_menu)
+        action(windows, "Arrange windows", self.arrange_windows)
+        action(windows, "Remember current positions", self.remember_positions)
 
-        library = section("Library", "Manage the song and note-map library.")
-        action(library, "Open playlist queue", self.show_queue,
-               "View, reorder, remove, or start songs queued to play next.")
-        toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle,
-               "Adds a confirmed Delete song action to the song right-click menu.")
-        action(library, "Open library folder", self.open_library_folder,
-               "Opens the folder containing your songs and note maps.")
-        action(library, "Change library folder…", self.choose_library,
-               "Selects a different folder for songs and note maps.")
-        action(library, "Refresh library", self.refresh_library,
-               "Scans the library folder again for songs and note maps.")
+        library = section("Library")
+        action(library, "Open playlist queue", self.show_queue)
+        toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle)
+        action(library, "Open library folder", self.open_library_folder)
+        action(library, "Change library folder…", self.choose_library)
+        action(library, "Refresh library", self.refresh_library)
 
-        midi = section("MIDI import", "Choose how MIDI files are saved as player versions.")
+        midi = section("MIDI import")
         toggle(midi, "If a song name matches, replace it", self.replace_same_name_var,
-               self._on_midi_import_options,
-               "Overwrites the matching generated version when the MIDI data differs.")
+               self._on_midi_import_options)
         versions = make_menu(midi)
-        midi.add_cascade(label="Player versions to save…", menu=versions, foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Player versions to save…"] = "Choose exactly which player-count versions an import creates."
+        midi.add_cascade(label="Player versions to save…", menu=versions, foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         versions.add_command(label="Open-after-import count must be selected", state="disabled")
-        self._menu_help["Open-after-import count must be selected"] = (
-            "The player count chosen in the MIDI dialog must be checked here too."
-        )
         versions.add_separator()
         for count in (1, 2, 3, 4):
             label = f"{count} player{'s' if count != 1 else ''} ({count}P)"
             toggle(versions, label, self.midi_generate_vars[count],
-                   lambda count=count: self._on_generated_player_toggle(count),
-                   f"Creates the {count}P version when importing MIDI.")
+                   lambda count=count: self._on_generated_player_toggle(count))
 
-        files = section("Files", "Open song or note-map files directly.")
-        action(files, "Open a song or note map…", lambda: self.open_files_dialog(None),
-               "Choose song or note-map files to load.")
+        files = section("Files")
+        action(files, "Open a song or note map…", lambda: self.open_files_dialog(None))
 
-        appearance = section("Appearance", "Choose coordinated colors, piano-key style, or falling-note colors.")
+        appearance = section("Appearance")
         solid_themes = make_menu(appearance)
         appearance.add_cascade(label="Solid themes", menu=solid_themes,
-                               foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Solid themes"] = "Choose a coordinated, non-animated color theme."
+                               foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         animated_themes = make_menu(appearance)
         appearance.add_cascade(label="Animated themes", menu=animated_themes,
-                               foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Animated themes"] = "Choose a theme that gently changes colors while the app is open."
+                               foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         for name, palette in THEME_PRESETS:
             label = f"●   {name}"
             target = animated_themes if name in ANIMATED_THEMES else solid_themes
             target.add_command(label=label, foreground=palette["ACCENT"],
                                command=lambda n=name: self.apply_theme(preset=n))
-            self._menu_help[name] = (
-                f"Gently cycles coordinated {name.lower()} colors across the app."
-                if name in ANIMATED_THEMES else
-                f"Applies coordinated {name.lower()} colors to the app background, panels, borders, and controls."
-            )
         appearance.add_separator()
-        action(appearance, "Pick another color…", self.choose_custom_theme,
-               "Choose a custom accent while keeping the current background palette.")
+        action(appearance, "Pick another color…", self.choose_custom_theme)
         piano_menu = make_menu(appearance)
         appearance.add_cascade(label="Piano key colors…", menu=piano_menu,
-                               foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Piano key colors…"] = "Change the natural and sharp keys plus the piano's background lanes."
+                               foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         for skin_name in PIANO_SKINS:
             label = f"{skin_name} keys"
             piano_menu.add_radiobutton(label=label, value=skin_name, variable=self.piano_skin_var,
                                        command=lambda n=skin_name: self.set_piano_skin(n))
-            self._menu_help[label] = f"Use the {skin_name.lower()} colors for the piano keys and background."
         note_menu = make_menu(appearance)
         appearance.add_cascade(label="Falling-note colors…", menu=note_menu,
-                               foreground="#ffffff", activeforeground="#ffffff")
-        self._menu_help["Falling-note colors…"] = "Match the current app theme or choose a fixed player-color set."
+                               foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         note_menu.add_radiobutton(
             label="Match app theme", value="Match app theme", variable=self.player_palette_var,
             command=lambda: self.set_player_palette("Match app theme")
@@ -3783,7 +3835,6 @@ class App:
                 label=f"{palette_name} (static)", value=palette_name, variable=self.player_palette_var,
                 command=lambda n=palette_name: self.set_player_palette(n)
             )
-            self._menu_help[palette_name] = f"Use the fixed {palette_name.lower()} colors for falling notes and player labels."
 
         self._refresh_toggles()
         return menu
@@ -3836,7 +3887,7 @@ class App:
                             darkcolor=THEME["ACCENT_SOFT"])
             style.map("Horizontal.TScale", background=[("active", THEME["ACCENT_SOFT"])])
             style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
-                      foreground=[("selected", "#ffffff")])
+                      foreground=[("selected", contrast_text(THEME["ACCENT_SOFT"]))])
             for widget in self._accent_widgets:
                 try:
                     if not widget.winfo_exists():
@@ -3957,7 +4008,7 @@ class App:
     def n_tracks(self):
         return int(self.players.get())
 
-    def set_players(self, n, save=True):
+    def set_players(self, n, save=True, refresh=True):
         n = n if n in (1, 2, 3, 4) else 1
         self.engine.stop()
         self.players.set(n)
@@ -3973,8 +4024,9 @@ class App:
             self.settings["players"] = n
             self.settings.save()
         self._share_maps()
-        self.after_tracks_changed()
-        self.fit_height()
+        if refresh:
+            self.after_tracks_changed()
+            self.fit_height()
 
     def after_tracks_changed(self):
         n = self.n_tracks()
@@ -4022,9 +4074,7 @@ class App:
     def apply_song(self, idx, path, song, name=None, quiet=False):
         self.engine.stop()
         tr = self.tracks[idx]
-        tr.song, tr.song_path = song, (Path(path) if path else None)
-        tr.song_name = name or (Path(path).stem if path else "Song")
-        tr.played = 0
+        self._assign_song(tr, path, song, name)
         if path:
             self._remember("last_song", idx, path)
         self.after_tracks_changed()
@@ -4077,16 +4127,27 @@ class App:
         return True
 
     def smart_load(self, paths, target=None):
-        """Load any mix of song and map files. Works out which is which; files named
-        *_player1 / *_player2 / *_player3 go to the matching players."""
+        """Load songs and note maps, keeping numbered parts in their matching slots."""
         songs, maps, errors = [], [], []
         for p in paths:
             try:
-                kind, obj = read_any(p)
+                kind, obj = read_any(p, allow_silent_part=target is None)
             except ValueError as e:
                 errors.append(str(e))
                 continue
             (songs if kind == "song" else maps).append((Path(p), obj))
+        if songs and target is None and all(PLAYER_SUFFIX.fullmatch(path.stem) for path, _ in songs):
+            parts = [LibraryEntry(path, "song", (len(song.events), song.duration)) for path, song in songs]
+            grouped = group_songs(parts)
+            if len(grouped) == 1 and len(grouped[0].parts) == len(songs):
+                entry = grouped[0]
+                by_path = dict(songs)
+                loaded = {n - 1: (path, by_path[path]) for n, path in entry.files().items()}
+                self._load_parts(entry.count, loaded)
+                songs = []
+        # Empty slots only have meaning when opening one arrangement.
+        errors.extend(f"{path.name} has no notes." for path, song in songs if not song.events)
+        songs = [(path, song) for path, song in songs if song.events]
         if songs:
             if target is not None:
                 plan = [(target, songs[0])]
@@ -4112,11 +4173,30 @@ class App:
         if errors:
             messagebox.showerror("Some files could not be opened", "\n".join(errors[:6]), parent=self.root)
 
-    def _clear_song(self, idx):
-        tr = self.tracks[idx]
-        tr.song, tr.song_path, tr.song_name, tr.played = None, None, "", 0
-        if self.settings["last_song"][idx]:
-            self._remember("last_song", idx, None)
+    @staticmethod
+    def _assign_song(track, path, song, name=None):
+        track.song, track.song_path = song, Path(path) if path else None
+        track.song_name = name or (track.song_path.stem if track.song_path else "")
+        if song and not track.song_name:
+            track.song_name = "Song"
+        track.played = 0
+
+    def _load_parts(self, count, loaded):
+        """Install the entire player arrangement before refreshing the piano and window status."""
+        if count != self.n_tracks():
+            self.set_players(count, save=False, refresh=False)
+        else:
+            self.engine.stop()
+        last = list(self.settings["last_song"])
+        for idx in range(count):
+            path, song = loaded.get(idx, (None, None))
+            self._assign_song(self.tracks[idx], path, song)
+            last[idx] = str(path) if path else ""
+        self.settings["players"] = count
+        self.settings["last_song"] = last
+        self.settings.save()
+        self.after_tracks_changed()
+        self.fit_height()
 
     def open_entry(self, entry, target=None):
         """Read every requested part before changing which song is loaded."""
@@ -4140,16 +4220,7 @@ class App:
             self.apply_song(target, *loaded[target])
             return True
         n = entry.count
-        if n != self.n_tracks():
-            self.set_players(n)
-        else:
-            self.engine.stop()
-        for idx in range(n):
-            if idx in loaded:
-                self.apply_song(idx, *loaded[idx], quiet=True)
-            else:
-                self._clear_song(idx)
-        self.after_tracks_changed()
+        self._load_parts(n, loaded)
         self.status(f"Loaded {entry.name}" + (f" for {n} players." if n > 1 else "."), "ok")
         miss = "".join(self._missing_text(t) for t in self.tracks[:n])
         if miss:
@@ -4183,7 +4254,7 @@ class App:
         """Permanently remove a song variant and its player-part files after confirmation."""
         if not self.allow_song_delete_var.get():
             return
-        paths = list(entry.files().values())
+        paths = list(entry.files(include_silent=True).values())
         if not paths:
             return
         files_text = "\n".join(f"• {path.name}" for path in paths)
@@ -4254,34 +4325,44 @@ class App:
     def _queue_button_text(self):
         return f"Queue ({len(getattr(self, 'song_queue', ()))})"
 
-    def _refresh_queue_button(self):
+    def _refresh_queue_button(self, selected=None):
         button = getattr(self, "queue_btn", None)
         if button is not None:
             try:
                 button.config(text=self._queue_button_text())
             except tk.TclError:
                 pass
-        self._refresh_queue_window()
+        self._refresh_queue_window(selected)
 
     def queue_song(self, entry, next_up=False):
+        selected = self._queue_listbox.curselection() if self._queue_listbox is not None else ()
         if next_up:
             self.song_queue.insert(0, entry)
             message = f"Added {entry.name} to the front of the queue."
         else:
             self.song_queue.append(entry)
             message = f"Added {entry.name} to the queue."
-        self._refresh_queue_button()
+        self._refresh_queue_button(selected[0] + int(next_up) if selected else None)
         self.status(message, "ok")
 
-    def _refresh_queue_window(self):
+    def _refresh_queue_window(self, selected=None):
         box = self._queue_listbox
         if box is None:
             return
         try:
             if box.winfo_exists():
+                if selected is None:
+                    previous = box.curselection()
+                    selected = previous[0] if previous else 0
                 box.delete(0, "end")
                 for number, entry in enumerate(self.song_queue, 1):
                     box.insert("end", f"{number:02d}.  {entry.name}  ·  {entry.count}P")
+                if self.song_queue:
+                    selected = min(selected, len(self.song_queue) - 1)
+                    box.selection_set(selected)
+                    box.activate(selected)
+                    box.see(selected)
+                self._update_queue_controls()
         except tk.TclError:
             self._queue_listbox = None
 
@@ -4310,8 +4391,8 @@ class App:
         body.pack(fill="both", expand=True, padx=14, pady=(0, 10))
         self._queue_listbox = tk.Listbox(
             body, bg=THEME["PANEL"], fg=THEME["TEXT"], selectbackground=THEME["ACCENT"],
-            selectforeground="#ffffff", font=FONT, relief="flat", borderwidth=0,
-            highlightthickness=0, activestyle="none"
+            selectforeground=contrast_text(THEME["ACCENT"]), font=FONT, relief="flat", borderwidth=0,
+            highlightthickness=0, activestyle="none", exportselection=False
         )
         scrollbar = ttk.Scrollbar(body, orient="vertical", command=self._queue_listbox.yview)
         self._queue_listbox.configure(yscrollcommand=scrollbar.set)
@@ -4333,9 +4414,7 @@ class App:
                 return
             entry = self.song_queue.pop(index)
             self.song_queue.insert(target, entry)
-            self._refresh_queue_button()
-            self._queue_listbox.selection_set(target)
-            self._queue_listbox.activate(target)
+            self._refresh_queue_button(target)
 
         def remove_selected():
             index = selected_index()
@@ -4349,11 +4428,15 @@ class App:
                 return
             self._play_queued_index(index)
 
-        make_button(buttons, "Play selected", play_selected, "success", font=FONT_SMALL, padx=9).pack(side="left")
-        make_button(buttons, "↑", lambda: move_selected(-1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
-        make_button(buttons, "↓", lambda: move_selected(1), "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
-        make_button(buttons, "Remove", remove_selected, "secondary", font=FONT_SMALL, padx=8).pack(side="left", padx=(6, 0))
-        make_button(buttons, "Clear", self.clear_queue, "ghost", font=FONT_SMALL, padx=8).pack(side="right")
+        self._queue_buttons = {}
+        for label, command, style in (
+                ("Play selected", play_selected, "success"), ("↑", lambda: move_selected(-1), "secondary"),
+                ("↓", lambda: move_selected(1), "secondary"), ("Remove", remove_selected, "secondary"),
+                ("Clear", self.clear_queue, "ghost")):
+            button = make_button(buttons, label, command, style, font=FONT_SMALL, padx=8)
+            button.pack(side="right" if label == "Clear" else "left", padx=(0, 4))
+            self._queue_buttons[label] = button
+        self._queue_listbox.bind("<<ListboxSelect>>", lambda _e: self._update_queue_controls())
         window.bind("<Return>", lambda _e: play_selected())
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
         self._refresh_queue_window()
@@ -4362,6 +4445,20 @@ class App:
     def clear_queue(self):
         self.song_queue.clear()
         self._refresh_queue_button()
+
+    def _update_queue_controls(self):
+        if self._queue_listbox is None:
+            return
+        selection = self._queue_listbox.curselection()
+        index = selection[0] if selection else -1
+        size = len(self.song_queue)
+        valid = 0 <= index < size
+        buttons = self._queue_buttons
+        buttons["Play selected"].set_enabled(valid and self.engine.state == Engine.IDLE, "success")
+        buttons["↑"].set_enabled(index > 0, "secondary")
+        buttons["↓"].set_enabled(valid and index < size - 1, "secondary")
+        buttons["Remove"].set_enabled(valid, "secondary")
+        buttons["Clear"].set_enabled(size > 0, "ghost")
 
     def _play_queued_index(self, index):
         if self.engine.state != Engine.IDLE:
@@ -4491,15 +4588,10 @@ class App:
 
     def finish_import(self, files, result, generated_counts=()):
         self.refresh_library()
-        n = len(files)
-        self.set_players(n)
-        for idx, (path, part) in enumerate(zip(files, result.parts)):
-            if part:
-                if not self.load_song_file(path, idx):
-                    self._clear_song(idx)
-            else:
-                self._clear_song(idx)
-        self.after_tracks_changed()
+        n = result.players
+        loaded = {idx: (path, parse_song(part)) for idx, (path, part) in
+                  enumerate(zip(files, result.parts)) if part}
+        self._load_parts(n, loaded)
         text = result.summary()
         dropped = result.stats["dropped"]
         if dropped and result.style == "balanced":
@@ -4569,8 +4661,10 @@ class App:
     def cmd_start(self):
         eng = self.engine
         if eng.state == Engine.PAUSED:
-            eng.toggle_pause()
-            return True
+            resumed = eng.start()
+            if not resumed:
+                self.status(eng.pause_reason, "warn")
+            return resumed
         if eng.state != Engine.IDLE:
             return False
         err, warns = eng.preflight()
@@ -4584,16 +4678,21 @@ class App:
         return True
 
     def cmd_pause(self):
-        self.engine.toggle_pause()
+        if self.engine.toggle_pause() is False:
+            self.status(self.engine.pause_reason, "warn")
 
     def cmd_stop(self):
         self.engine.stop()
         old = self._last_state
+        pending = self._queue_after is not None
+        if pending:
+            self.root.after_cancel(self._queue_after)
+            self._queue_after = None
         self._last_state = Engine.IDLE
         self._update_controls(Engine.IDLE)
         self.progress_var.set(0)
         self.lbl_time.config(text="00:00")
-        if old != Engine.IDLE:
+        if old != Engine.IDLE or pending:
             self.status("Stopped.", "info")
 
     def cmd_speed(self, steps):
@@ -4671,15 +4770,17 @@ class App:
                 if not always and not self.hotkeys_on:
                     return
                 calibrator = self.calibrator
-                if calibrator is not None and calibrator.page in ("grid", "review") and cmd in ("start", "stop"):
-                    action = calibrator._test_play if cmd == "start" else calibrator._stop_test
-                    self.root.after(0, action)
-                elif cmd == "stop":
-                    # Stop the click worker immediately, even if the Tk UI is busy drawing.
+                if (not always and calibrator is not None and calibrator.page in ("grid", "review")
+                        and cmd in ("start", "stop")):
+                    if cmd == "stop":
+                        calibrator._stop_test()
+                    self.cmd_q.put((cmd, calibrator))
+                    return
+                if cmd == "stop":
+                    if calibrator is not None:
+                        calibrator._stop_test()  # Signals the worker without calling Tk.
                     self.engine.stop()
-                    self.cmd_q.put(cmd)
-                else:
-                    self.cmd_q.put(cmd)
+                self.cmd_q.put(cmd)
             return callback
         try:
             for key, cmd in (("9", "start"), ("8", "pause"), ("0", "stop"), ("-", "slower"), ("=", "faster")):
@@ -4692,6 +4793,16 @@ class App:
         try:
             while True:
                 cmd = self.cmd_q.get_nowait()
+                if isinstance(cmd, tuple):
+                    action, dialog = cmd
+                    if dialog is self.calibrator and dialog.page in ("grid", "review"):
+                        if action == "start":
+                            dialog._test_play()
+                        else:
+                            dialog._stop_test()
+                    continue
+                if cmd == "stop" and self.calibrator is not None:
+                    self.calibrator._stop_test()
                 {"start": self.cmd_start, "pause": self.cmd_pause, "stop": self.cmd_stop,
                  "slower": lambda: self.cmd_speed(-1), "faster": lambda: self.cmd_speed(1)}[cmd]()
         except queue.Empty:
@@ -4716,35 +4827,45 @@ class App:
     def _update_controls(self, state):
         idle = state == Engine.IDLE
         self.btn_start.set_enabled(idle, "success")
-        self.btn_stop.set_enabled(not idle, "secondary")
+        self.btn_stop.set_enabled(not idle or self._queue_after is not None, "secondary")
         self.btn_pause.config(text="Resume" if state == Engine.PAUSED else "Pause")
         self.btn_pause.set_enabled(not idle, "success" if state == Engine.PAUSED else "warn")
+        self._update_queue_controls()
 
-    def _on_state_change(self, old, new):
-        self._update_controls(new)
-        if new == Engine.IDLE and old != Engine.IDLE:
-            reason = self.engine.end_reason
+    def _drain_completions(self):
+        while True:
+            try:
+                generation, reason = self.engine.completions.get_nowait()
+            except queue.Empty:
+                return
+            if generation != self.engine.generation:
+                continue
             if reason == "finished":
                 self.status("Finished.", "info")
                 if self.song_queue:
-                    generation = self.engine.generation
-
-                    def advance_if_current():
+                    if self._queue_after is not None:
+                        self.root.after_cancel(self._queue_after)
+                    def advance_if_current(run=generation):
+                        self._queue_after = None
+                        self._update_controls(self.engine.state)
                         # Stop invalidates the run even if playback is already idle.
-                        if self.engine.generation == generation and self.engine.end_reason == "finished":
+                        if self.engine.generation == run and self.engine.end_reason == "finished":
                             self.play_next_queued()
 
-                    self.root.after(100, advance_if_current)
+                    self._queue_after = self.root.after(100, advance_if_current)
+                    self._update_controls(self.engine.state)
             elif reason == "failsafe":
                 self.status("Emergency stop: the mouse reached the screen corner.", "warn")
             elif reason.startswith("error"):
                 self.status(f"Playback stopped. {reason[7:]}", "error")
-            else:
-                self.status("Stopped.", "info")
             self.progress_var.set(0)
             self.lbl_time.config(text="00:00")
-        elif new == Engine.PAUSED:
-            self.status("Paused.", "info")
+
+    def _on_state_change(self, old, new):
+        self._update_controls(new)
+        if new == Engine.PAUSED:
+            reason = self.engine.pause_reason
+            self.status(reason or "Paused.", "warn" if reason else "info")
         elif new == Engine.PLAYING and old == Engine.PAUSED:
             self.status("Playing.", "ok")
 
@@ -4761,25 +4882,28 @@ class App:
             except queue.Empty:
                 pass
             eng = self.engine
+            self._drain_completions()
             state, pos = eng.state, eng.pos
             if state != self._last_state:
                 self._on_state_change(self._last_state, state)
                 self._last_state = state
             shown = self.progress_var.get() if self._seeking else pos
-            if not self._seeking:
-                self.progress_var.set(pos)
-            self.lbl_time.config(text=fmt_time(shown))
-            key = (round(shown, 3), self.n_tracks())
+            track_count = self.n_tracks()
+            key = (round(shown, 3), track_count)
             if key != self._last_piano:
+                if not self._seeking:
+                    self.progress_var.set(pos)
+                if self._last_piano is None or fmt_time(self._last_piano[0]) != fmt_time(key[0]):
+                    self.lbl_time.config(text=fmt_time(key[0]))
                 self._last_piano = key
                 self.piano.render(shown)
-            for box in self.boxes[: self.n_tracks()]:
+            for box in self.boxes[:track_count]:
                 box.tick(shown)
             now = time.monotonic()
             if self.settings["theme_preset"] in ANIMATED_THEMES and now >= self._rainbow_next:
                 self._rainbow_next = now + 0.22
                 menus_open = False
-                for menu in getattr(self, "_menu_help_menus", ()):
+                for menu in self._settings_menus:
                     try:
                         if menu.winfo_ismapped():
                             menus_open = True
@@ -4796,14 +4920,17 @@ class App:
                 self._last_window_check = now
                 self.refresh_window_status()
         except tk.TclError:
-            return
+            if self._closing:
+                return
         except Exception:
             import traceback
             traceback.print_exc()
-        self._tick_id = self.root.after(33, self._tick)
+        if not self._closing:
+            self._tick_id = self.root.after(33, self._tick)
 
     # ---------- closing ----------
     def on_close(self):
+        self._closing = True
         try:
             self.root.after_cancel(self._tick_id)
         except Exception:
@@ -4821,7 +4948,7 @@ class App:
             if self.root.state() == "normal":
                 self.settings["geometry"] = self.root.geometry()
             else:
-                self.settings["geometry"] = f"{max(700, self._width)}x{max(0, self._height)}{self._pos}"
+                self.settings["geometry"] = f"{max(520, self._width)}x{max(0, self._height)}{self._pos}"
             self.settings.save()
         except Exception:
             pass
