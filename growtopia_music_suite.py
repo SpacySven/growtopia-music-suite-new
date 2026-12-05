@@ -97,8 +97,15 @@ PLAYER_COLORS = ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b")  # player 4 yellow
 
 # colours you can pick for the program's accent (buttons, sliders, highlights)
 THEME_PRESETS = (
-    ("Purple", "#9b30ff"), ("Blue", "#3b82f6"), ("Cyan", "#0ea5c6"), ("Green", "#22a559"),
-    ("Orange", "#f07a1a"), ("Red", "#e5484d"), ("Pink", "#e2399a"), ("Gold", "#c99a06"),
+    ("Classic Purple", "#9b30ff"),
+    ("Ocean", "#078aa8"),
+    ("Christmas", "#d9364f"),
+    ("Police", "#2563eb"),
+    ("Rainbow", "#c026d3"),
+    ("Halloween", "#e87518"),
+    ("Sunset", "#dd5a84"),
+    ("Forest", "#218c55"),
+    ("Arctic", "#238fc7"),
 )
 
 FONT = ("Segoe UI", 10)
@@ -324,6 +331,7 @@ class Settings:
         "style_filter": "",                # song list: "", "balanced", "stacked" or "sequential"
         "sort": "name",                    # song list order: name, newest, oldest, longest, shortest
         "accent": "#9b30ff",               # theme colour
+        "theme_preset": "Classic Purple",
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
@@ -334,6 +342,8 @@ class Settings:
         "show_library": True,
         "show_piano": True,
         "show_player_boxes": True,
+        "library_pane_ratio": 0.32,
+        "content_split_ratio": 0.62,
     }
 
     def __init__(self, path=None):
@@ -2869,7 +2879,7 @@ class PlayerBox(tk.Frame):
         total = len(tr.song.events) if tr.song else 0
         self.lbl_count.config(text=f"{tr.played}/{total}" if total else "")
 class MidiImportDialog(tk.Toplevel):
-    """Choose which player count to open; Menu controls whether all four versions are saved."""
+    """Choose a player count to open; Menu controls which player counts are generated."""
     DESC = {
         "balanced": ("Chords stay together and fast runs are shared between players.",
                      "Keeps the timing. Notes that cannot be clicked in time are left out."),
@@ -3092,6 +3102,7 @@ class App:
         self._apply_geometry()
         self.set_players(self.players.get(), save=False)
         self.fit_height(initial=True)
+        self.root.after(120, self._restore_pane_layout)
         self.set_tempo(self.tempo)
         self.root.attributes("-topmost", self.topmost_var.get())
         self.refresh_library()
@@ -3163,52 +3174,82 @@ class App:
         try:
             self.root.update_idletasks()
             rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
-            self.root.minsize(max(520, rw), rh)
-            self.root.geometry(f"{max(self._width, rw)}x{max(self._height, rh)}{self._pos if initial else ''}")
+            # Fit the first launch to its controls, then allow the workspace to be
+            # resized below its natural width. PanedWindow dividers share that space.
+            if initial:
+                self._width = max(self._width, rw)
+            self.root.minsize(520, rh)
+            self.root.geometry(f"{max(520, self._width)}x{max(self._height, rh)}{self._pos if initial else ''}")
         except tk.TclError:
             pass
 
     # ---------- layout ----------
     def _build_ui(self):
         T, root = THEME, self.root
-        header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=18, pady=(12, 8))
-        title_row = tk.Frame(header, bg=T["BG"]); title_row.pack(fill="x")
-        tk.Label(title_row, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left")
-        self.menu_btn = tk.Menubutton(title_row, text="Menu", bg=T["PANEL"], fg=T["TEXT"],
-                                      activebackground=T["BORDER"], activeforeground=T["TEXT"],
-                                      relief="flat", bd=0, padx=12, pady=4, font=FONT_BOLD,
-                                      cursor="hand2", direction="below")
-        self.menu_btn["menu"] = self._build_menu(self.menu_btn)
-        self.menu_btn.pack(side="right")
-        Tooltip(self.menu_btn, ("Menu", "Settings and extra features. Hover a menu option to see what it does."))
+        header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=14, pady=(10, 8))
+        tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left", padx=(0, 10))
 
-        controls_row = tk.Frame(header, bg=T["BG"]); controls_row.pack(fill="x", pady=(8, 0))
-        self.library_toggle_btn = make_button(
-            controls_row, "Hide library" if self.show_library_var.get() else "Show library",
-            self._toggle_library_visibility, "ghost", font=FONT_SMALL
+        self.menu_btn = make_button(header, "Menu", self._show_main_menu, "secondary", font=FONT_SMALL, padx=10)
+        self.menu = self._build_menu(self.menu_btn)
+        Tooltip(self.menu_btn, ("Menu", "Settings, themes, and view options. Hover an option for a help box."))
+        self.menu_btn.pack(side="right", padx=(6, 0))
+
+        self.remember_btn = make_button(header, "Save positions", self.remember_positions,
+                                        "secondary", font=FONT_SMALL, padx=9)
+        Tooltip(self.remember_btn, ("Save positions", "Remembers where each Growtopia window is now."))
+        self.remember_btn.pack(side="right", padx=(6, 0))
+
+        self.arrange_btn = make_button(header, "Arrange", self.arrange_windows,
+                                       "secondary", font=FONT_SMALL, padx=9)
+        Tooltip(self.arrange_btn, ("Arrange windows", "Moves Growtopia windows back to their saved positions."))
+        self.arrange_btn.pack(side="right", padx=(6, 0))
+
+        self.open_instances_btn = make_button(header, "Open instances", self.open_instances_menu,
+                                              "secondary", font=FONT_SMALL, padx=9)
+        Tooltip(self.open_instances_btn, ("Open instances", "Choose to open 2, 3, or 4 Growtopia windows."))
+        self.open_instances_btn.pack(side="right", padx=(6, 0))
+
+        self.player_selector = Segmented(
+            header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
+            lambda: self.set_players(self.players.get()), padx=10, font=FONT_SMALL
         )
-        self.library_toggle_btn.pack(side="left")
+        self.player_selector.pack(side="right", padx=(6, 0))
+        Tooltip(self.player_selector, ("Players", "Choose how many players the suite will play and arrange windows for."))
+
+        self.hotkey_switch = ToggleSwitch(header, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
+        self.hotkey_switch.pack(side="right", padx=(6, 0))
+        Tooltip(self.hotkey_switch, ("Hotkeys", "Enable or disable global playback hotkeys."))
+
+        self.reset_layout_btn = make_button(header, "Reset layout", self.reset_view_layout,
+                                            "ghost", font=FONT_SMALL, padx=9)
+        self.reset_layout_btn.pack(side="right", padx=(6, 0))
+        Tooltip(self.reset_layout_btn, ("Reset layout", "Restores the library, piano, and player boxes to their default layout."))
+
+        self.player_boxes_btn = make_button(
+            header, "Hide players" if self.show_player_boxes_var.get() else "Show players",
+            self._toggle_player_boxes, "ghost", font=FONT_SMALL, padx=9
+        )
+        self.player_boxes_btn.pack(side="right", padx=(6, 0))
+        Tooltip(self.player_boxes_btn, lambda: (
+            "Hide player boxes" if self.show_player_boxes_var.get() else "Show player boxes",
+            "Hiding the player boxes gives the piano more space. The song and map library stays visible."
+        ))
+
+        self.library_toggle_btn = make_button(
+            header, "Hide library" if self.show_library_var.get() else "Show library",
+            self._toggle_library_visibility, "ghost", font=FONT_SMALL, padx=9
+        )
+        self.library_toggle_btn.pack(side="right", padx=(6, 0))
         Tooltip(self.library_toggle_btn, lambda: (
             "Hide library" if self.show_library_var.get() else "Show library",
-            "Hides or restores the song and note-map list; hidden lists remain saved."
+            "Hides or restores the song and note-map list."
         ))
-        self.player_selector = Segmented(
-            controls_row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
-            lambda: self.set_players(self.players.get()), padx=14, font=FONT
-        )
-        self.player_selector.pack(side="right")
-        Tooltip(self.player_selector, ("Player count", "Select how many players the suite will play and arrange windows for."))
-        tk.Label(controls_row, text="Players", bg=T["BG"], fg=T["MUTED"],
-                 font=FONT_SMALL).pack(side="right", padx=(0, 6))
-        self.hotkey_switch = ToggleSwitch(controls_row, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
-        self.hotkey_switch.pack(side="right", padx=(0, 18))
-        Tooltip(self.hotkey_switch, ("Hotkeys on / off",
-                                     "Off: 9, 8, 0, - and = do nothing, so you can type freely. F10 still stops a song."))
 
         body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
-        split = tk.PanedWindow(body, orient="horizontal", bg=T["BG"], bd=0, sashwidth=6, sashrelief="flat",
-                               opaqueresize=True)
+        split = tk.PanedWindow(body, orient="horizontal", bg=T["ACCENT"], bd=0, sashwidth=9,
+                               sashrelief="raised", opaqueresize=True, cursor="sb_h_double_arrow")
         split.pack(fill="both", expand=True)
+        split.bind("<ButtonRelease-1>", self._save_pane_layout, add="+")
         self.split = split
         left = tk.Frame(split, bg=T["BG"])
         self.library = LibraryPanel(left, self)
@@ -3219,15 +3260,19 @@ class App:
         split.add(right, minsize=360)
         if not self.show_library_var.get():
             split.forget(left)
-        self.piano = PianoView(right, height=150)
+        self.content_split = tk.PanedWindow(right, orient="vertical", bg=T["ACCENT"], bd=0, sashwidth=10,
+                                             sashrelief="raised", opaqueresize=True, cursor="sb_v_double_arrow")
+        self.content_split.pack(fill="both", expand=True, pady=(0, 8))
+        self.content_split.bind("<ButtonRelease-1>", self._save_pane_layout, add="+")
+        self.piano = PianoView(self.content_split, height=180)
         if self.show_piano_var.get():
-            self.piano.pack(fill="both", expand=True)
+            self.content_split.add(self.piano, minsize=100, height=180)
         self.piano.on_scrub = self.scrub
-        self.piano_tip = Tooltip(self.piano, ("Look through the song", "Scroll the mouse wheel (Shift = bigger steps) or drag up and down. "
-                                              "Pause first if it is playing."), delay=900)
-        self.boxes_frame = tk.Frame(right, bg=T["BG"])
+        self.piano_tip = Tooltip(self.piano, ("Piano display", "Drag the divider below it to change its height."),
+                                 delay=700)
+        self.boxes_frame = tk.Frame(self.content_split, bg=T["BG"])
         if self.show_player_boxes_var.get():
-            self.boxes_frame.pack(fill="x", pady=(8, 8))
+            self.content_split.add(self.boxes_frame, minsize=90, height=135)
         self.boxes = [PlayerBox(self.boxes_frame, self, tr) for tr in self.tracks]
 
         panel = tk.Frame(right, bg=T["CARD"], highlightthickness=1, highlightbackground=T["BORDER"])
@@ -3275,8 +3320,44 @@ class App:
                  bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL, anchor="w").pack(fill="x", pady=(6, 0))
         self._update_controls(Engine.IDLE)
 
+    def _save_pane_layout(self, _event=None):
+        try:
+            if len(self.split.panes()) > 1:
+                width = self.split.winfo_width()
+                if width > 1:
+                    x, _ = self.split.sash_coord(0)
+                    self.settings["library_pane_ratio"] = clamp(x / width, 0.18, 0.72)
+            if len(self.content_split.panes()) > 1:
+                height = self.content_split.winfo_height()
+                if height > 1:
+                    _, y = self.content_split.sash_coord(0)
+                    self.settings["content_split_ratio"] = clamp(y / height, 0.25, 0.85)
+            self.settings.save()
+        except (tk.TclError, ValueError, ZeroDivisionError):
+            pass
+
+    def _restore_pane_layout(self):
+        try:
+            self.root.update_idletasks()
+            if len(self.split.panes()) > 1:
+                width = self.split.winfo_width()
+                ratio = clamp(float(self.settings["library_pane_ratio"]), 0.18, 0.72)
+                if width > 1:
+                    self.split.sash_place(0, int(width * ratio), 0)
+            if len(self.content_split.panes()) > 1:
+                height = self.content_split.winfo_height()
+                ratio = clamp(float(self.settings["content_split_ratio"]), 0.25, 0.85)
+                if height > 1:
+                    self.content_split.sash_place(0, 0, int(height * ratio))
+        except (tk.TclError, ValueError, TypeError):
+            pass
+
     def _toggle_library_visibility(self):
         self.show_library_var.set(not self.show_library_var.get())
+        self._apply_view_visibility()
+
+    def _toggle_player_boxes(self):
+        self.show_player_boxes_var.set(not self.show_player_boxes_var.get())
         self._apply_view_visibility()
 
     def _apply_view_visibility(self):
@@ -3286,18 +3367,20 @@ class App:
         elif not self.show_library_var.get() and str(self.library_pane) in visible_panes:
             self.split.forget(self.library_pane)
 
-        if self.show_player_boxes_var.get():
-            if not self.boxes_frame.winfo_manager():
-                self.boxes_frame.pack(before=self.playback_panel, fill="x", pady=(8, 8))
-        elif self.boxes_frame.winfo_manager():
-            self.boxes_frame.pack_forget()
+        content_panes = {str(pane) for pane in self.content_split.panes()}
+        if self.show_piano_var.get() and str(self.piano) not in content_panes:
+            if self.show_player_boxes_var.get() and str(self.boxes_frame) in content_panes:
+                self.content_split.add(self.piano, before=self.boxes_frame, minsize=100, height=180)
+            else:
+                self.content_split.add(self.piano, minsize=100, height=180)
+        elif not self.show_piano_var.get() and str(self.piano) in content_panes:
+            self.content_split.forget(self.piano)
 
-        if self.show_piano_var.get():
-            if not self.piano.winfo_manager():
-                before = self.boxes_frame if self.show_player_boxes_var.get() else self.playback_panel
-                self.piano.pack(before=before, fill="both", expand=True)
-        elif self.piano.winfo_manager():
-            self.piano.pack_forget()
+        content_panes = {str(pane) for pane in self.content_split.panes()}
+        if self.show_player_boxes_var.get() and str(self.boxes_frame) not in content_panes:
+            self.content_split.add(self.boxes_frame, minsize=90, height=135)
+        elif not self.show_player_boxes_var.get() and str(self.boxes_frame) in content_panes:
+            self.content_split.forget(self.boxes_frame)
 
         self.settings["show_library"] = bool(self.show_library_var.get())
         self.settings["show_piano"] = bool(self.show_piano_var.get())
@@ -3306,32 +3389,41 @@ class App:
         self.library_toggle_btn.config(
             text="Hide library" if self.show_library_var.get() else "Show library"
         )
+        self.player_boxes_btn.config(
+            text="Hide players" if self.show_player_boxes_var.get() else "Show players"
+        )
 
-        self.root.update_idletasks()
-        required_width = max(520, self.root.winfo_reqwidth())
-        required_height = max(400, self.root.winfo_reqheight())
-        self.root.minsize(required_width, required_height)
-        if self.root.winfo_width() > required_width:
-            self.root.geometry(
-                f"{required_width}x{max(required_height, self.root.winfo_height())}"
-                f"+{self.root.winfo_x()}+{self.root.winfo_y()}"
-            )
-            self._width = required_width
-        else:
-            self.fit_height()
+        self.fit_height()
         self._refresh_toggles()
+        self.root.after_idle(self._restore_pane_layout)
+
+    def reset_view_layout(self):
+        self.show_library_var.set(True)
+        self.show_piano_var.set(True)
+        self.show_player_boxes_var.set(True)
+        self.settings["library_pane_ratio"] = 0.32
+        self.settings["content_split_ratio"] = 0.62
+        self.settings.save()
+        self._apply_view_visibility()
+        self.root.update_idletasks()
+        self._restore_pane_layout()
+        self._width = max(1100, self.root.winfo_reqwidth())
+        self.fit_height()
+        self.root.after_idle(self._restore_pane_layout)
+        self.status("Layout reset to the default view.", "info")
 
     def _build_menu(self, parent):
         T = THEME
-        self._menu_help, self._menu_help_menus, self._menu_help_restore = {}, [], None
+        self._menu_help, self._menu_help_menus = {}, []
+        self._menu_help_tip, self._menu_help_job, self._menu_hover_key = None, None, None
 
         def make_menu(owner):
-            result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
-                             activebackground=T["ACCENT"], activeforeground=contrast_text(T["ACCENT"]),
+            result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg="#ffffff",
+                             activebackground=T["ACCENT"], activeforeground="#ffffff",
                              font=FONT, bd=0, selectcolor=T["SUCCESS"])
             self._menu_help_menus.append(result)
             result.bind("<<MenuSelect>>", lambda e, target=result: self._show_menu_help(target))
-            result.bind("<Unmap>", lambda e: self.root.after(120, self._restore_menu_help_if_closed))
+            result.bind("<Unmap>", lambda e: self.root.after(120, self._hide_menu_help_when_closed))
             return result
 
         menu = make_menu(parent)
@@ -3367,13 +3459,15 @@ class App:
         toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle,
                "Lets the playback keys work while another window is focused.")
 
-        view = section("View", "Show or hide parts of the Music Suite to make the app narrower.")
+        view = section("View", "Show or hide parts of the Music Suite, or reset the workspace layout.")
         toggle(view, "Show library panel", self.show_library_var, self._apply_view_visibility,
                "Shows the song and note-map lists. Hide it to free more width.")
         toggle(view, "Show piano", self.show_piano_var, self._apply_view_visibility,
-               "Shows or hides the falling-note piano display.")
+               "Shows or hides the falling-note piano display; visible panels can be resized with the divider.")
         toggle(view, "Show player boxes", self.show_player_boxes_var, self._apply_view_visibility,
                "Shows or hides the player song, map, and window details.")
+        action(view, "Reset layout", self.reset_view_layout,
+               "Restores the library, piano, and player boxes to their default sizes and visibility.")
 
         windows = section("Game windows", "Arrange and open Growtopia game windows.")
         toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize,
@@ -3419,13 +3513,13 @@ class App:
 
         appearance = section("Appearance", "Change the Music Suite colors.")
         theme = make_menu(appearance)
-        appearance.add_cascade(label="Theme color", menu=theme)
-        self._menu_help["Theme color"] = "Choose a preset accent color or pick a custom color."
+        appearance.add_cascade(label="Color themes…", menu=theme)
+        self._menu_help["Color themes…"] = "Choose a seasonal accent theme or pick a custom color."
         for name, color in THEME_PRESETS:
             label = f"●   {name}"
             theme.add_command(label=label, foreground=fit_accent(color),
-                              command=lambda c=color: self.apply_theme(c))
-            self._menu_help[name] = f"Changes the app accent to {name.lower()}."
+                              command=lambda c=color, n=name: self.apply_theme(c, preset=n))
+            self._menu_help[name] = f"Applies the {name.lower()} theme."
         theme.add_separator()
         action(theme, "Pick another color…", self.choose_custom_theme,
                "Opens the color picker for a custom accent.")
@@ -3441,24 +3535,69 @@ class App:
             label = target.entrycget(index, "label")
         except tk.TclError:
             return
-        label = label.lstrip("●○ ").strip()
-        help_text = self._menu_help.get(label)
-        if help_text:
-            self.status_var.set(help_text)
-            self.lbl_status.config(fg=THEME["MUTED"])
+        clean_label = label.lstrip("●○ ").strip()
+        help_text = self._menu_help.get(clean_label)
+        key = (str(target), clean_label)
+        if not help_text:
+            self._close_menu_help()
+            return
+        if key == self._menu_hover_key:
+            return
+        self._close_menu_help()
+        self._menu_hover_key = key
+        self._menu_help_job = self.root.after(
+            350, lambda: self._open_menu_help_box(target, key, clean_label, help_text)
+        )
 
-    def _restore_menu_help_if_closed(self):
+    def _open_menu_help_box(self, target, key, title, detail):
+        self._menu_help_job = None
+        if key != self._menu_hover_key:
+            return
+        try:
+            active = target.index("active")
+            if active is None:
+                return
+            active_label = target.entrycget(active, "label").lstrip("●○ ").strip()
+            if active_label != title:
+                return
+            pointer_x, pointer_y = target.winfo_pointerxy()
+            screen_w, screen_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            box_x = target.winfo_rootx() + target.winfo_width() + 8
+            if box_x + 420 > screen_w:
+                box_x = target.winfo_rootx() - 420
+            box_x = max(8, min(box_x, screen_w - 420))
+            box_y = max(8, min(pointer_y, screen_h - 150))
+            self._menu_help_tip = _tip_window(self.root, (title, detail), box_x - 14, box_y - 18)
+        except tk.TclError:
+            return
+
+    def _close_menu_help(self):
+        if self._menu_help_job is not None:
+            try:
+                self.root.after_cancel(self._menu_help_job)
+            except tk.TclError:
+                pass
+            self._menu_help_job = None
+        if self._menu_help_tip is not None:
+            try:
+                self._menu_help_tip.destroy()
+            except tk.TclError:
+                pass
+            self._menu_help_tip = None
+        self._menu_hover_key = None
+
+    def _hide_menu_help_when_closed(self):
         for menu in self._menu_help_menus:
             try:
                 if menu.winfo_ismapped():
                     return
             except tk.TclError:
                 continue
-        text, level = self._last_status
-        color = {"info": THEME["MUTED"], "ok": THEME["SUCCESS"],
-                 "warn": THEME["WARNING"], "error": THEME["ERROR"]}[level]
-        self.status_var.set(text)
-        self.lbl_status.config(fg=color)
+        self._close_menu_help()
+
+    def _show_main_menu(self):
+        self.menu.tk_popup(self.menu_btn.winfo_rootx(),
+                           self.menu_btn.winfo_rooty() + self.menu_btn.winfo_height())
 
     def _refresh_toggles(self):
         for target, idx, text, var in self._toggles:
@@ -3470,13 +3609,15 @@ class App:
                 pass
 
     # ---------- theme color ----------
-    def apply_theme(self, color):
-        """Change the accent colour of the whole program. The window is rebuilt (your songs, maps and settings stay)."""
+    def apply_theme(self, color, preset=None):
+        """Apply a named accent theme or custom color, then rebuild the window."""
         if self.engine.state != Engine.IDLE:
             self.status("Stop playback to change the theme color.", "warn")
             return
+        self._close_menu_help()
         c = apply_accent(color)
         self.settings["accent"] = c
+        self.settings["theme_preset"] = preset or "Custom"
         self.settings.save()
         self._rebuilding = True
         self.root.after(30, lambda: self.rebuild_ui("Theme color changed."))
@@ -3832,8 +3973,8 @@ class App:
                        font=FONT, bd=0)
         for count in (2, 3, 4):
             menu.add_command(label=f"Open {count} instances", command=lambda n=count: self.launch_instances(n))
-        menu.tk_popup(self.menu_btn.winfo_rootx(),
-                      self.menu_btn.winfo_rooty() + self.menu_btn.winfo_height())
+        menu.tk_popup(self.open_instances_btn.winfo_rootx(),
+                      self.open_instances_btn.winfo_rooty() + self.open_instances_btn.winfo_height())
 
     def launch_instances(self, count):
         if not IS_WINDOWS:
