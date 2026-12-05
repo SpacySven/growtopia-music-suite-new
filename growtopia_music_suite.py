@@ -93,6 +93,12 @@ THEME = {
     "VIS_RECEPTOR": "#ffffff",
     "VIS_GLOW": "#ffcc00",
 }
+DARK_BASE_THEME = {
+    "BG": "#07060a", "CARD": "#0f0d13", "PANEL": "#15121a",
+    "PANEL_DARK": "#0b0a0f", "BORDER": "#2a2433",
+    "TEXT": "#f3eaff", "MUTED": "#9c90a8",
+    "VIS_BG": "#000000", "VIS_GRID": "#1a1a1a",
+}
 PLAYER_COLOR_PALETTES = {
     "Classic": ("#ff4d5e", "#4d8dff", "#3ddc84", "#ffd43b"),
     "Ocean": ("#ff7b72", "#4da3ff", "#43d9c5", "#f4d35e"),
@@ -130,9 +136,12 @@ PLAYER_COLORS = PLAYER_COLOR_PALETTES["Classic"]  # player 4 yellow
 
 # Coordinated palettes for the app surfaces and controls.
 THEME_PRESETS = (
-    ("Classic Purple", {"BG": "#100b18", "CARD": "#171020", "PANEL": "#21172d", "PANEL_DARK": "#0b0810",
-                        "BORDER": "#3b2b4d", "ACCENT": "#b45cff", "ACCENT_SOFT": "#7f32bb",
-                        "TEXT": "#f8f1ff", "MUTED": "#b6a6c8"}),
+    ("Classic Purple", {"BG": "#07060a", "CARD": "#0f0d13", "PANEL": "#15121a", "PANEL_DARK": "#0b0a0f",
+                        "BORDER": "#2a2433", "ACCENT": "#9b30ff", "ACCENT_SOFT": "#7a1ad1",
+                        "TEXT": "#f3eaff", "MUTED": "#9c90a8"}),
+    ("White", {"BG": "#07060a", "CARD": "#0f0d13", "PANEL": "#15121a", "PANEL_DARK": "#0b0a0f",
+               "BORDER": "#2a2433", "ACCENT": "#ffffff", "ACCENT_SOFT": "#bdbdbd",
+               "TEXT": "#ffffff", "MUTED": "#c2c2c2"}),
     ("Red", {"BG": "#180b10", "CARD": "#241117", "PANEL": "#351923", "PANEL_DARK": "#10070a",
              "BORDER": "#552832", "ACCENT": "#ff6575", "ACCENT_SOFT": "#c43a55",
              "TEXT": "#fff2f3", "MUTED": "#d2aab0"}),
@@ -1521,19 +1530,28 @@ def contrast_text(color):
 
 
 def apply_accent(color):
-    """Switch the accent while keeping the currently selected color palette."""
+    """Change the accent and readable text tint without altering the app surfaces."""
     c = fit_accent(color)
     THEME["ACCENT"] = c
     THEME["ACCENT_SOFT"] = _shade(c, 0.78)
+    THEME["TEXT"] = c
+    THEME["MUTED"] = blend(c, "#ffffff", 0.28)
     return c
 
 
 def apply_theme_preset(name):
-    """Apply a complete color palette. Returns False for custom or unknown themes."""
+    """Solid themes change accents and text; animated themes also recolor the app surfaces."""
     palette = next((colors for title, colors in THEME_PRESETS if title == name), None)
     if palette is None:
         return False
-    THEME.update(palette)
+    THEME.update(DARK_BASE_THEME)
+    if name in ANIMATED_THEMES:
+        THEME.update(palette)
+    else:
+        THEME["ACCENT"] = palette["ACCENT"]
+        THEME["ACCENT_SOFT"] = palette["ACCENT_SOFT"]
+        THEME["TEXT"] = palette["ACCENT"]
+        THEME["MUTED"] = blend(palette["ACCENT"], "#ffffff", 0.28)
     return True
 
 
@@ -3753,8 +3771,11 @@ class App:
 
     # ---------- theme color ----------
     def _cache_accent_widgets(self):
-        """Cache accent-aware widgets so animated themes don't scan the full UI on every update."""
-        self._accent_widgets = []
+        """Cache accent and theme-aware widgets for lightweight live theme updates."""
+        self._accent_widgets, self._theme_widgets = [], []
+        theme_keys = ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED", "VIS_BG")
+        option_names = ("background", "foreground", "highlightbackground", "activebackground",
+                        "activeforeground", "selectcolor", "fieldbackground", "troughcolor")
 
         def collect(parent):
             for widget in parent.winfo_children():
@@ -3763,12 +3784,24 @@ class App:
                 if (callable(getattr(widget, "restyle_accent", None))
                         or isinstance(widget, (Segmented, Knob, PianoView))):
                     self._accent_widgets.append(widget)
+                colors = {}
+                for option in option_names:
+                    try:
+                        value = str(widget.cget(option)).lower()
+                    except tk.TclError:
+                        continue
+                    key = next((name for name in theme_keys
+                                if value == str(THEME.get(name, "")).lower()), None)
+                    if key:
+                        colors[option] = key
+                if colors:
+                    self._theme_widgets.append((widget, colors))
                 collect(widget)
 
         try:
             collect(self.root)
         except tk.TclError:
-            self._accent_widgets = []
+            self._accent_widgets, self._theme_widgets = [], []
 
     def _animate_theme_colors(self):
         colors = ANIMATED_THEMES.get(self.settings["theme_preset"])
@@ -3779,13 +3812,49 @@ class App:
         fraction = phase - int(phase)
         color = blend(colors[index], colors[(index + 1) % len(colors)], fraction)
         apply_accent(color)
+        THEME.update({
+            "BG": blend("#07060a", color, 0.045),
+            "CARD": blend("#0f0d13", color, 0.08),
+            "PANEL": blend("#15121a", color, 0.13),
+            "PANEL_DARK": blend("#0b0a0f", color, 0.075),
+            "BORDER": blend("#2a2433", color, 0.34),
+            "TEXT": blend("#f3eaff", color, 0.22),
+            "MUTED": blend("#9c90a8", color, 0.28),
+            "VIS_BG": blend("#000000", color, 0.04),
+        })
         try:
+            self.root.configure(bg=THEME["BG"])
+            for widget, options in self._theme_widgets:
+                try:
+                    if not widget.winfo_exists():
+                        continue
+                    changes = {option: THEME[key] for option, key in options.items()}
+                    if changes:
+                        widget.configure(**changes)
+                except tk.TclError:
+                    continue
+
+            for menu in self._menu_help_menus:
+                try:
+                    if menu.winfo_ismapped():
+                        continue
+                    menu.configure(bg=THEME["PANEL"], fg=THEME["TEXT"],
+                                   activebackground=THEME["ACCENT"],
+                                   activeforeground=contrast_text(THEME["ACCENT"]))
+                except tk.TclError:
+                    continue
+
             style = ttk.Style(self.root)
-            style.configure("Horizontal.TScale", background=THEME["ACCENT"], lightcolor=THEME["ACCENT"],
-                            darkcolor=THEME["ACCENT_SOFT"])
-            style.map("Horizontal.TScale", background=[("active", THEME["ACCENT_SOFT"])])
-            style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
-                      foreground=[("selected", "#ffffff")])
+            style.configure("Lib.Treeview", background=THEME["PANEL"], fieldbackground=THEME["PANEL"],
+                            foreground=THEME["TEXT"])
+            style.configure("Lib.Treeview.Heading", background=THEME["PANEL_DARK"], foreground=THEME["MUTED"])
+            style.configure("TCombobox", fieldbackground=THEME["PANEL"], background=THEME["PANEL"],
+                            foreground=THEME["TEXT"], arrowcolor=THEME["TEXT"], bordercolor=THEME["BORDER"])
+            style.configure("Vertical.TScrollbar", background=THEME["BORDER"], troughcolor=THEME["PANEL_DARK"],
+                            bordercolor=THEME["PANEL_DARK"], arrowcolor=THEME["MUTED"])
+            style.configure("Horizontal.TScale", troughcolor=THEME["PANEL_DARK"], background=THEME["ACCENT"],
+                            lightcolor=THEME["ACCENT"], darkcolor=THEME["ACCENT_SOFT"])
+
             for widget in self._accent_widgets:
                 try:
                     if not widget.winfo_exists():
@@ -3799,6 +3868,7 @@ class App:
                         widget.accent = THEME["ACCENT"]
                         widget._draw()
                     elif isinstance(widget, PianoView):
+                        widget.configure(bg=THEME["VIS_BG"], highlightbackground=THEME["BORDER"])
                         widget.itemconfig("theme-accent-line", fill=THEME["ACCENT"])
                 except tk.TclError:
                     continue
