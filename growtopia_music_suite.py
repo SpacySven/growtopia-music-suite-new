@@ -332,6 +332,8 @@ class Settings:
         "replace_same_name": False,          # replace different MIDI data at an existing generated name
         "midi_generate_players": [1, 2, 3, 4], # player counts to generate when importing MIDI
         "show_library": True,
+        "show_piano": True,
+        "show_player_boxes": True,
     }
 
     def __init__(self, path=None):
@@ -3040,7 +3042,7 @@ class App:
         self.root = root
         root.title(APP_NAME)
         root.configure(bg=THEME["BG"])
-        root.minsize(620, 400)
+        root.minsize(520, 400)
         root.resizable(True, True)
 
         self.settings = settings or Settings()
@@ -3059,6 +3061,8 @@ class App:
         self.hotkeys_var = tk.BooleanVar(value=bool(self.settings["hotkeys"]))
         self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
         self.show_library_var = tk.BooleanVar(value=bool(self.settings["show_library"]))
+        self.show_piano_var = tk.BooleanVar(value=bool(self.settings["show_piano"]))
+        self.show_player_boxes_var = tk.BooleanVar(value=bool(self.settings["show_player_boxes"]))
         self.allow_song_delete_var = tk.BooleanVar(value=bool(self.settings["allow_song_delete"]))
         self.replace_same_name_var = tk.BooleanVar(value=bool(self.settings["replace_same_name"]))
         self.midi_generate_vars = {
@@ -3159,7 +3163,7 @@ class App:
         try:
             self.root.update_idletasks()
             rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
-            self.root.minsize(max(620, rw), rh)
+            self.root.minsize(max(520, rw), rh)
             self.root.geometry(f"{max(self._width, rw)}x{max(self._height, rh)}{self._pos if initial else ''}")
         except tk.TclError:
             pass
@@ -3168,25 +3172,36 @@ class App:
     def _build_ui(self):
         T, root = THEME, self.root
         header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=18, pady=(12, 8))
-        tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left")
-        self.library_toggle_btn = make_button(
-            header, "Hide library" if self.show_library_var.get() else "Show library",
-            self._toggle_library_visibility, "ghost", font=FONT_SMALL
-        )
-        self.library_toggle_btn.pack(side="left", padx=(10, 0))
-        self.menu_btn = tk.Menubutton(header, text="Menu", bg=T["PANEL"], fg=T["TEXT"], activebackground=T["BORDER"],
-                                      activeforeground=T["TEXT"], relief="flat", bd=0, padx=12, pady=4, font=FONT_BOLD,
+        title_row = tk.Frame(header, bg=T["BG"]); title_row.pack(fill="x")
+        tk.Label(title_row, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left")
+        self.menu_btn = tk.Menubutton(title_row, text="Menu", bg=T["PANEL"], fg=T["TEXT"],
+                                      activebackground=T["BORDER"], activeforeground=T["TEXT"],
+                                      relief="flat", bd=0, padx=12, pady=4, font=FONT_BOLD,
                                       cursor="hand2", direction="below")
         self.menu_btn["menu"] = self._build_menu(self.menu_btn)
         self.menu_btn.pack(side="right")
-        self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
-        self.instances_btn.pack(side="right", padx=(0, 12))
-        Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
-        Segmented(header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, lambda: self.set_players(self.players.get()),
-                  padx=14, font=FONT).pack(side="right", padx=(0, 12))
-        tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
-        self.hotkey_switch = ToggleSwitch(header, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
-        self.hotkey_switch.pack(side="right", padx=(0, 22))
+        Tooltip(self.menu_btn, ("Menu", "Settings and extra features. Hover a menu option to see what it does."))
+
+        controls_row = tk.Frame(header, bg=T["BG"]); controls_row.pack(fill="x", pady=(8, 0))
+        self.library_toggle_btn = make_button(
+            controls_row, "Hide library" if self.show_library_var.get() else "Show library",
+            self._toggle_library_visibility, "ghost", font=FONT_SMALL
+        )
+        self.library_toggle_btn.pack(side="left")
+        Tooltip(self.library_toggle_btn, lambda: (
+            "Hide library" if self.show_library_var.get() else "Show library",
+            "Hides or restores the song and note-map list; hidden lists remain saved."
+        ))
+        self.player_selector = Segmented(
+            controls_row, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
+            lambda: self.set_players(self.players.get()), padx=14, font=FONT
+        )
+        self.player_selector.pack(side="right")
+        Tooltip(self.player_selector, ("Player count", "Select how many players the suite will play and arrange windows for."))
+        tk.Label(controls_row, text="Players", bg=T["BG"], fg=T["MUTED"],
+                 font=FONT_SMALL).pack(side="right", padx=(0, 6))
+        self.hotkey_switch = ToggleSwitch(controls_row, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
+        self.hotkey_switch.pack(side="right", padx=(0, 18))
         Tooltip(self.hotkey_switch, ("Hotkeys on / off",
                                      "Off: 9, 8, 0, - and = do nothing, so you can type freely. F10 still stops a song."))
 
@@ -3201,18 +3216,22 @@ class App:
         right = tk.Frame(split, bg=T["BG"])
         self.library_pane, self.right_pane = left, right
         split.add(left, minsize=250, width=300)
-        split.add(right, minsize=480)
+        split.add(right, minsize=360)
         if not self.show_library_var.get():
             split.forget(left)
         self.piano = PianoView(right, height=150)
-        self.piano.pack(fill="both", expand=True)
+        if self.show_piano_var.get():
+            self.piano.pack(fill="both", expand=True)
         self.piano.on_scrub = self.scrub
         self.piano_tip = Tooltip(self.piano, ("Look through the song", "Scroll the mouse wheel (Shift = bigger steps) or drag up and down. "
                                               "Pause first if it is playing."), delay=900)
-        self.boxes_frame = tk.Frame(right, bg=T["BG"]); self.boxes_frame.pack(fill="x", pady=(8, 8))
+        self.boxes_frame = tk.Frame(right, bg=T["BG"])
+        if self.show_player_boxes_var.get():
+            self.boxes_frame.pack(fill="x", pady=(8, 8))
         self.boxes = [PlayerBox(self.boxes_frame, self, tr) for tr in self.tracks]
 
         panel = tk.Frame(right, bg=T["CARD"], highlightthickness=1, highlightbackground=T["BORDER"])
+        self.playback_panel = panel
         panel.pack(fill="x")
         inner = tk.Frame(panel, bg=T["CARD"]); inner.pack(fill="x", padx=14, pady=(10, 2))
         inner.columnconfigure(0, weight=1)
@@ -3220,10 +3239,13 @@ class App:
         r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x")
         self.btn_start = make_button(r, "Start", self.cmd_start, "success", width=6)
         self.btn_start.pack(side="left")
+        Tooltip(self.btn_start, ("Start", "Starts or resumes playback."))
         self.btn_pause = make_button(r, "Pause", self.cmd_pause, "warn", width=6)
         self.btn_pause.pack(side="left", padx=6)
+        Tooltip(self.btn_pause, ("Pause", "Pauses playback; press again to resume."))
         self.btn_stop = make_button(r, "Stop", self.cmd_stop, "secondary", width=6)
         self.btn_stop.pack(side="left")
+        Tooltip(self.btn_stop, ("Stop", "Stops playback and resets the song position."))
         tk.Checkbutton(r, text="Loop", variable=self.loop_var, command=self._on_loop, bg=T["CARD"], fg=T["TEXT"],
                        selectcolor=T["PANEL"], activebackground=T["CARD"], activeforeground=T["TEXT"], font=FONT,
                        highlightthickness=0, cursor="hand2").pack(side="left", padx=12)
@@ -3255,46 +3277,78 @@ class App:
 
     def _toggle_library_visibility(self):
         self.show_library_var.set(not self.show_library_var.get())
-        self._apply_library_visibility()
+        self._apply_view_visibility()
 
-    def _apply_library_visibility(self):
-        visible = self.show_library_var.get()
-        if visible:
+    def _apply_view_visibility(self):
+        visible_panes = {str(pane) for pane in self.split.panes()}
+        if self.show_library_var.get() and str(self.library_pane) not in visible_panes:
             self.split.add(self.library_pane, before=self.right_pane, minsize=250, width=300)
-        else:
+        elif not self.show_library_var.get() and str(self.library_pane) in visible_panes:
             self.split.forget(self.library_pane)
-        self.settings["show_library"] = visible
+
+        if self.show_player_boxes_var.get():
+            if not self.boxes_frame.winfo_manager():
+                self.boxes_frame.pack(before=self.playback_panel, fill="x", pady=(8, 8))
+        elif self.boxes_frame.winfo_manager():
+            self.boxes_frame.pack_forget()
+
+        if self.show_piano_var.get():
+            if not self.piano.winfo_manager():
+                before = self.boxes_frame if self.show_player_boxes_var.get() else self.playback_panel
+                self.piano.pack(before=before, fill="both", expand=True)
+        elif self.piano.winfo_manager():
+            self.piano.pack_forget()
+
+        self.settings["show_library"] = bool(self.show_library_var.get())
+        self.settings["show_piano"] = bool(self.show_piano_var.get())
+        self.settings["show_player_boxes"] = bool(self.show_player_boxes_var.get())
         self.settings.save()
-        self.library_toggle_btn.config(text="Hide library" if visible else "Show library")
+        self.library_toggle_btn.config(
+            text="Hide library" if self.show_library_var.get() else "Show library"
+        )
+
         self.root.update_idletasks()
-        required_width = max(620, self.root.winfo_reqwidth())
+        required_width = max(520, self.root.winfo_reqwidth())
         required_height = max(400, self.root.winfo_reqheight())
         self.root.minsize(required_width, required_height)
-        if visible:
-            self.fit_height()
-        elif self.root.winfo_width() > required_width:
+        if self.root.winfo_width() > required_width:
             self.root.geometry(
-                f"{required_width}x{self.root.winfo_height()}+{self.root.winfo_x()}+{self.root.winfo_y()}"
+                f"{required_width}x{max(required_height, self.root.winfo_height())}"
+                f"+{self.root.winfo_x()}+{self.root.winfo_y()}"
             )
+            self._width = required_width
+        else:
+            self.fit_height()
         self._refresh_toggles()
+
     def _build_menu(self, parent):
         T = THEME
+        self._menu_help, self._menu_help_menus, self._menu_help_restore = {}, [], None
 
         def make_menu(owner):
-            return tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
-                           activebackground=T["ACCENT"], activeforeground=contrast_text(T["ACCENT"]),
-                           font=FONT, bd=0, selectcolor=T["SUCCESS"])
+            result = tk.Menu(owner, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
+                             activebackground=T["ACCENT"], activeforeground=contrast_text(T["ACCENT"]),
+                             font=FONT, bd=0, selectcolor=T["SUCCESS"])
+            self._menu_help_menus.append(result)
+            result.bind("<<MenuSelect>>", lambda e, target=result: self._show_menu_help(target))
+            result.bind("<Unmap>", lambda e: self.root.after(120, self._restore_menu_help_if_closed))
+            return result
 
         menu = make_menu(parent)
         self._toggles = []
 
-        def section(title):
+        def section(title, help_text):
             child = make_menu(menu)
             menu.add_cascade(label=title, menu=child)
+            self._menu_help[title] = help_text
             return child
 
-        def toggle(target, text, var, command):
-            """Add a readable on/off option to the requested submenu."""
+        def action(target, label, command, help_text):
+            target.add_command(label=label, command=command)
+            self._menu_help[label] = help_text
+
+        def toggle(target, label, var, command, help_text):
+            """Add an on/off entry and describe it when the user hovers over it."""
             last = target.index("end")
             idx = 0 if last is None else last + 1
 
@@ -3303,51 +3357,108 @@ class App:
                 command()
                 self._refresh_toggles()
 
-            target.add_command(label=text, command=flip)
-            self._toggles.append((target, idx, text, var))
+            target.add_command(label=label, command=flip)
+            self._toggles.append((target, idx, label, var))
+            self._menu_help[label] = help_text
 
-        playback = section("Playback")
-        toggle(playback, "Keep Music Suite on top", self.topmost_var, self._on_topmost)
-        toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle)
+        playback = section("Playback", "Playback preferences and keyboard controls.")
+        toggle(playback, "Keep Music Suite on top", self.topmost_var, self._on_topmost,
+               "Keeps the Music Suite above other windows.")
+        toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle,
+               "Lets the playback keys work while another window is focused.")
 
-        windows = section("Game windows")
-        toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize)
-        windows.add_command(label="Arrange windows", command=self.arrange_windows)
-        windows.add_command(label="Remember current positions", command=self.remember_positions)
+        view = section("View", "Show or hide parts of the Music Suite to make the app narrower.")
+        toggle(view, "Show library panel", self.show_library_var, self._apply_view_visibility,
+               "Shows the song and note-map lists. Hide it to free more width.")
+        toggle(view, "Show piano", self.show_piano_var, self._apply_view_visibility,
+               "Shows or hides the falling-note piano display.")
+        toggle(view, "Show player boxes", self.show_player_boxes_var, self._apply_view_visibility,
+               "Shows or hides the player song, map, and window details.")
 
-        library = section("Library")
-        toggle(library, "Show library panel", self.show_library_var, self._apply_library_visibility)
-        toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle)
-        library.add_command(label="Open library folder", command=self.open_library_folder)
-        library.add_command(label="Change library folder…", command=self.choose_library)
-        library.add_command(label="Refresh library", command=self.refresh_library)
+        windows = section("Game windows", "Arrange and open Growtopia game windows.")
+        toggle(windows, "Resize to note-map size when starting", self.fixsize_var, self._on_fixsize,
+               "Resizes a game window to match the note-map dimensions when playback starts.")
+        action(windows, "Open Growtopia instances…", self.open_instances_menu,
+               "Opens the launcher choices for 2, 3, or 4 game instances.")
+        action(windows, "Arrange windows", self.arrange_windows,
+               "Moves open Growtopia windows to their remembered positions.")
+        action(windows, "Remember current positions", self.remember_positions,
+               "Saves the current locations and sizes for Arrange windows.")
 
-        midi = section("MIDI import")
-        toggle(midi, "If a song name matches, replace it",
-               self.replace_same_name_var, self._on_midi_import_options)
+        library = section("Library", "Manage the song and note-map library.")
+        toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle,
+               "Adds a confirmed Delete song action to the song right-click menu.")
+        action(library, "Open library folder", self.open_library_folder,
+               "Opens the folder containing your songs and note maps.")
+        action(library, "Change library folder…", self.choose_library,
+               "Selects a different folder for songs and note maps.")
+        action(library, "Refresh library", self.refresh_library,
+               "Scans the library folder again for songs and note maps.")
+
+        midi = section("MIDI import", "Choose how MIDI files are saved as player versions.")
+        toggle(midi, "If a song name matches, replace it", self.replace_same_name_var,
+               self._on_midi_import_options,
+               "Overwrites the matching generated version when the MIDI data differs.")
         versions = make_menu(midi)
         midi.add_cascade(label="Player versions to save…", menu=versions)
-        versions.add_command(label="The open-after-import count must be selected", state="disabled")
+        self._menu_help["Player versions to save…"] = "Choose exactly which player-count versions an import creates."
+        versions.add_command(label="Open-after-import count must be selected", state="disabled")
+        self._menu_help["Open-after-import count must be selected"] = (
+            "The player count chosen in the MIDI dialog must be checked here too."
+        )
         versions.add_separator()
         for count in (1, 2, 3, 4):
-            toggle(versions, f"{count} player{'s' if count != 1 else ''} ({count}P)",
-                   self.midi_generate_vars[count],
-                   lambda count=count: self._on_generated_player_toggle(count))
+            label = f"{count} player{'s' if count != 1 else ''} ({count}P)"
+            toggle(versions, label, self.midi_generate_vars[count],
+                   lambda count=count: self._on_generated_player_toggle(count),
+                   f"Creates the {count}P version when importing MIDI.")
 
-        files = section("Files")
-        files.add_command(label="Open a song or note map…", command=lambda: self.open_files_dialog(None))
+        files = section("Files", "Open song or note-map files directly.")
+        action(files, "Open a song or note map…", lambda: self.open_files_dialog(None),
+               "Choose song or note-map files to load.")
 
-        appearance = section("Appearance")
+        appearance = section("Appearance", "Change the Music Suite colors.")
         theme = make_menu(appearance)
         appearance.add_cascade(label="Theme color", menu=theme)
+        self._menu_help["Theme color"] = "Choose a preset accent color or pick a custom color."
         for name, color in THEME_PRESETS:
-            theme.add_command(label=f"●   {name}", foreground=fit_accent(color),
+            label = f"●   {name}"
+            theme.add_command(label=label, foreground=fit_accent(color),
                               command=lambda c=color: self.apply_theme(c))
+            self._menu_help[name] = f"Changes the app accent to {name.lower()}."
         theme.add_separator()
-        theme.add_command(label="Pick another color…", command=self.choose_custom_theme)
+        action(theme, "Pick another color…", self.choose_custom_theme,
+               "Opens the color picker for a custom accent.")
 
         self._refresh_toggles()
         return menu
+
+    def _show_menu_help(self, target):
+        try:
+            index = target.index("active")
+            if index is None:
+                return
+            label = target.entrycget(index, "label")
+        except tk.TclError:
+            return
+        label = label.lstrip("●○ ").strip()
+        help_text = self._menu_help.get(label)
+        if help_text:
+            self.status_var.set(help_text)
+            self.lbl_status.config(fg=THEME["MUTED"])
+
+    def _restore_menu_help_if_closed(self):
+        for menu in self._menu_help_menus:
+            try:
+                if menu.winfo_ismapped():
+                    return
+            except tk.TclError:
+                continue
+        text, level = self._last_status
+        color = {"info": THEME["MUTED"], "ok": THEME["SUCCESS"],
+                 "warn": THEME["WARNING"], "error": THEME["ERROR"]}[level]
+        self.status_var.set(text)
+        self.lbl_status.config(fg=color)
 
     def _refresh_toggles(self):
         for target, idx, text, var in self._toggles:
@@ -3721,8 +3832,8 @@ class App:
                        font=FONT, bd=0)
         for count in (2, 3, 4):
             menu.add_command(label=f"Open {count} instances", command=lambda n=count: self.launch_instances(n))
-        menu.tk_popup(self.instances_btn.winfo_rootx(),
-                      self.instances_btn.winfo_rooty() + self.instances_btn.winfo_height())
+        menu.tk_popup(self.menu_btn.winfo_rootx(),
+                      self.menu_btn.winfo_rooty() + self.menu_btn.winfo_height())
 
     def launch_instances(self, count):
         if not IS_WINDOWS:
