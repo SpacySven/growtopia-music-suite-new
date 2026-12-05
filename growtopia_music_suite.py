@@ -331,6 +331,7 @@ class Settings:
         "allow_song_delete": False,         # expose permanent song deletion in the library menu
         "replace_same_name": False,          # replace different MIDI data at an existing generated name
         "midi_generate_players": [1, 2, 3, 4], # player counts to generate when importing MIDI
+        "show_library": True,
     }
 
     def __init__(self, path=None):
@@ -2823,9 +2824,11 @@ class PlayerBox(tk.Frame):
         self.lbl_song.pack(fill="x", pady=(2, 0))
         self.lbl_meta = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
         self.lbl_meta.pack(fill="x")
-        self.lbl_map = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT)
+        self.lbl_map = tk.Label(body, text="", anchor="w", wraplength=150,
+                                bg=THEME["CARD"], fg=THEME["TEXT"], font=FONT)
         self.lbl_map.pack(fill="x", pady=(4, 0))
-        self.lbl_window = tk.Label(body, text="", anchor="w", bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
+        self.lbl_window = tk.Label(body, text="", anchor="w", wraplength=150,
+                                   bg=THEME["CARD"], fg=THEME["MUTED"], font=FONT_SMALL)
         self.lbl_window.pack(fill="x", pady=(2, 0))
         self._window_text = ""
         Tooltip(self.lbl_song, lambda: (self.track.song_name, f"{len(self.track.song.events)} notes, {fmt_time(self.track.song.duration)}")
@@ -3037,7 +3040,7 @@ class App:
         self.root = root
         root.title(APP_NAME)
         root.configure(bg=THEME["BG"])
-        root.minsize(980, 400)
+        root.minsize(620, 400)
         root.resizable(True, True)
 
         self.settings = settings or Settings()
@@ -3055,6 +3058,7 @@ class App:
         self.topmost_var = tk.BooleanVar(value=bool(self.settings["topmost"]))
         self.hotkeys_var = tk.BooleanVar(value=bool(self.settings["hotkeys"]))
         self.fixsize_var = tk.BooleanVar(value=bool(self.settings["fix_size"]))
+        self.show_library_var = tk.BooleanVar(value=bool(self.settings["show_library"]))
         self.allow_song_delete_var = tk.BooleanVar(value=bool(self.settings["allow_song_delete"]))
         self.replace_same_name_var = tk.BooleanVar(value=bool(self.settings["replace_same_name"]))
         self.midi_generate_vars = {
@@ -3155,7 +3159,7 @@ class App:
         try:
             self.root.update_idletasks()
             rw, rh = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
-            self.root.minsize(rw, rh)
+            self.root.minsize(max(620, rw), rh)
             self.root.geometry(f"{max(self._width, rw)}x{max(self._height, rh)}{self._pos if initial else ''}")
         except tk.TclError:
             pass
@@ -3165,6 +3169,11 @@ class App:
         T, root = THEME, self.root
         header = tk.Frame(root, bg=T["BG"]); header.pack(fill="x", padx=18, pady=(12, 8))
         tk.Label(header, text=APP_NAME, bg=T["BG"], fg=T["TEXT"], font=FONT_LARGE).pack(side="left")
+        self.library_toggle_btn = make_button(
+            header, "Hide library" if self.show_library_var.get() else "Show library",
+            self._toggle_library_visibility, "ghost", font=FONT_SMALL
+        )
+        self.library_toggle_btn.pack(side="left", padx=(10, 0))
         self.menu_btn = tk.Menubutton(header, text="Menu", bg=T["PANEL"], fg=T["TEXT"], activebackground=T["BORDER"],
                                       activeforeground=T["TEXT"], relief="flat", bd=0, padx=12, pady=4, font=FONT_BOLD,
                                       cursor="hand2", direction="below")
@@ -3173,9 +3182,6 @@ class App:
         self.instances_btn = make_button(header, "Open instances", self.open_instances_menu, "secondary", font=FONT_SMALL)
         self.instances_btn.pack(side="right", padx=(0, 12))
         Tooltip(self.instances_btn, ("Open Growtopia instances", "Choose 2, 3 or 4. The launcher files and handle64.exe must be beside the Music Suite."))
-        self.remember_btn = make_button(header, "Save positions", self.remember_positions, "secondary", font=FONT_SMALL)
-        self.remember_btn.pack(side="right", padx=(0, 8))
-        make_button(header, "Arrange windows", self.arrange_windows, "secondary", font=FONT_SMALL).pack(side="right", padx=(0, 12))
         Segmented(header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players, lambda: self.set_players(self.players.get()),
                   padx=14, font=FONT).pack(side="right", padx=(0, 12))
         tk.Label(header, text="Players", bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL).pack(side="right", padx=(0, 6))
@@ -3188,12 +3194,16 @@ class App:
         split = tk.PanedWindow(body, orient="horizontal", bg=T["BG"], bd=0, sashwidth=6, sashrelief="flat",
                                opaqueresize=True)
         split.pack(fill="both", expand=True)
+        self.split = split
         left = tk.Frame(split, bg=T["BG"])
         self.library = LibraryPanel(left, self)
         self.library.pack(fill="both", expand=True)
         right = tk.Frame(split, bg=T["BG"])
-        split.add(left, minsize=330, width=380)
-        split.add(right, minsize=600)
+        self.library_pane, self.right_pane = left, right
+        split.add(left, minsize=250, width=300)
+        split.add(right, minsize=480)
+        if not self.show_library_var.get():
+            split.forget(left)
         self.piano = PianoView(right, height=150)
         self.piano.pack(fill="both", expand=True)
         self.piano.on_scrub = self.scrub
@@ -3243,6 +3253,30 @@ class App:
                  bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL, anchor="w").pack(fill="x", pady=(6, 0))
         self._update_controls(Engine.IDLE)
 
+    def _toggle_library_visibility(self):
+        self.show_library_var.set(not self.show_library_var.get())
+        self._apply_library_visibility()
+
+    def _apply_library_visibility(self):
+        visible = self.show_library_var.get()
+        if visible:
+            self.split.add(self.library_pane, before=self.right_pane, minsize=250, width=300)
+        else:
+            self.split.forget(self.library_pane)
+        self.settings["show_library"] = visible
+        self.settings.save()
+        self.library_toggle_btn.config(text="Hide library" if visible else "Show library")
+        self.root.update_idletasks()
+        required_width = max(620, self.root.winfo_reqwidth())
+        required_height = max(400, self.root.winfo_reqheight())
+        self.root.minsize(required_width, required_height)
+        if visible:
+            self.fit_height()
+        elif self.root.winfo_width() > required_width:
+            self.root.geometry(
+                f"{required_width}x{self.root.winfo_height()}+{self.root.winfo_x()}+{self.root.winfo_y()}"
+            )
+        self._refresh_toggles()
     def _build_menu(self, parent):
         T = THEME
 
@@ -3282,6 +3316,7 @@ class App:
         windows.add_command(label="Remember current positions", command=self.remember_positions)
 
         library = section("Library")
+        toggle(library, "Show library panel", self.show_library_var, self._apply_library_visibility)
         toggle(library, "Allow song deletion", self.allow_song_delete_var, self._on_song_delete_toggle)
         library.add_command(label="Open library folder", command=self.open_library_folder)
         library.add_command(label="Change library folder…", command=self.choose_library)
