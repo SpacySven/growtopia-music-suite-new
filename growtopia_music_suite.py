@@ -4,7 +4,7 @@
 # =============================================================================
 #
 #   AUTHOR: SpacySven
-#   VERSION: 12.0
+#   VERSION: 1.0
 #
 #   - One to four players. One piano shows every player in its own colour
 #   - Song list with player-count and style filters; maps load by right-click
@@ -65,8 +65,8 @@ except Exception:
     mido = None
 
 APP_NAME = "Growtopia Music Suite"
-APP_VERSION = "12.0"
-APP_DIR = Path(__file__).resolve().parent
+APP_VERSION = "1.0"
+APP_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 
 # ---------------------------
 # 2. VISUAL THEME
