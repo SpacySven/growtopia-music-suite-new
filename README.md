@@ -8,7 +8,7 @@ Play MIDI songs on the Growtopia keytar with one to four players on Windows.
 
 [Download Growtopia Music Suite v1.0 for Windows (64-bit)](https://github.com/SpacySven/growtopia-music-suite-new/raw/refs/heads/release/v1.0/downloads/GrowtopiaMusicSuite-v1.0-Windows-x64.zip)
 
-Extract the ZIP and double-click `GrowtopiaMusicSuite.exe`. No installation is required.
+Extract the ZIP and double-click `GrowtopiaMusicSuite.exe`.
 
 ## Create a note map
 
