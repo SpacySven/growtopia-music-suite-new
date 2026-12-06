@@ -1,5 +1,0 @@
-pyautogui
-pygetwindow
-keyboard
-pynput
-mido

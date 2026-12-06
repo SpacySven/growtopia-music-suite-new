@@ -8,17 +8,7 @@ Play MIDI songs on the Growtopia keytar with one to four players on Windows.
 
 [Download Growtopia Music Suite v1.0 for Windows (64-bit)](https://github.com/SpacySven/growtopia-music-suite-new/raw/refs/heads/release/v1.0/downloads/GrowtopiaMusicSuite-v1.0-Windows-x64.zip)
 
-Extract the ZIP and double-click `GrowtopiaMusicSuite.exe`. You don't need to install Python.
-
-<details>
-<summary>Run from Python source instead</summary>
-
-1. Install [Python for Windows](https://www.python.org/downloads/windows/) and enable **Add python.exe to PATH**.
-2. On GitHub, choose **Code → Download ZIP** and extract the folder.
-3. Double-click `install.bat` to install the dependencies.
-4. Open `growtopia_music_suite.py` to start the app.
-
-</details>
+Extract the ZIP and double-click `GrowtopiaMusicSuite.exe`. No installation is required.
 
 ## Create a note map
 
