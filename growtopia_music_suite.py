@@ -4076,13 +4076,24 @@ class App:
         self.btn_stop = make_button(r, "Stop", self.cmd_stop, "secondary", width=6)
         self.btn_stop.pack(side="left")
         Tooltip(self.btn_stop, ("Stop", "Stops playback and resets the song position."))
-        tk.Checkbutton(r, text="Loop", variable=self.loop_var, command=self._on_loop, bg=T["CARD"], fg=T["TEXT"],
-                       selectcolor=T["PANEL"], activebackground=T["CARD"], activeforeground=T["TEXT"], font=FONT,
-                       highlightthickness=0, cursor="hand2").pack(side="left", padx=12)
+        loop = tk.Checkbutton(r, text="Loop", variable=self.loop_var, command=self._on_loop, bg=T["CARD"], fg=T["TEXT"],
+                              selectcolor=T["PANEL"], activebackground=T["CARD"], activeforeground=T["TEXT"], font=FONT,
+                              highlightthickness=0, cursor="hand2")
+        loop.pack(side="left", padx=12)
         self.queue_btn = make_button(r, self._queue_button_text(), self.show_queue, "secondary",
                                      font=FONT_SMALL, padx=8)
         self.queue_btn.pack(side="left", padx=(4, 0))
         Tooltip(self.queue_btn, ("Playlist queue", "Right-click a song to add it. The next queued song plays after the current song finishes."))
+
+        def fit_transport(event):
+            tight = event.width < 400
+            for button in (self.btn_start, self.btn_pause, self.btn_stop):
+                button.config(width=0 if tight else 6, padx=3 if tight else 12)
+            self.btn_pause.pack_configure(padx=2 if tight else 6)
+            loop.pack_configure(padx=2 if tight else 12)
+            self.queue_btn.config(padx=3 if tight else 8)
+
+        left_t.bind("<Configure>", fit_transport)
         r = tk.Frame(left_t, bg=T["CARD"]); r.pack(fill="x", pady=(14, 0))
         self.lbl_time = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
         self.lbl_time.pack(side="left")
@@ -4108,9 +4119,16 @@ class App:
         make_button(knob_box, "1x", lambda: self.set_tempo(1.0), "ghost", font=FONT_SMALL, padx=8).pack(side="left", padx=(4, 0))
 
         self.status_var = tk.StringVar(value="Double-click a song, then a note map.")
-        self.lbl_status = tk.Label(panel, textvariable=self.status_var, bg=T["CARD"], fg=T["MUTED"], font=FONT,
+        status_row = tk.Frame(panel, bg=T["CARD"])
+        status_row.pack(fill="x", padx=14, pady=(0, 6))
+        self._song_picker = None
+        self.song_picker_btn = make_button(status_row, "Choose song ▴", self._toggle_song_picker,
+                                           "secondary", font=FONT_SMALL, width=16)
+        self.lbl_status = tk.Label(status_row, textvariable=self.status_var, bg=T["CARD"], fg=T["MUTED"], font=FONT,
                                    anchor="nw", justify="left", wraplength=520, height=2)
-        self.lbl_status.pack(fill="x", padx=14, pady=(0, 6))
+        self.lbl_status.pack(side="left", fill="x", expand=True)
+        self.lbl_status.bind("<Configure>", lambda e: e.widget.config(wraplength=max(1, e.width - 4)))
+        self._sync_song_picker()
         tk.Label(right, text="9 start   8 pause   0 stop   - slower   = faster   F10 stops even with hotkeys off",
                  bg=T["BG"], fg=T["MUTED"], font=FONT_SMALL, anchor="w").pack(fill="x", pady=(6, 0))
         self._update_controls(Engine.IDLE)
@@ -4119,6 +4137,92 @@ class App:
     def _on_piano_zoom(self, percent):
         self.settings["piano_zoom"] = percent
         self.status(f"Note spacing  {percent}%   ·   Ctrl + scroll to adjust", "info")
+
+    def _sync_song_picker(self):
+        if self.show_library_var.get() or self.show_player_boxes_var.get():
+            self._close_song_picker()
+            self.song_picker_btn.pack_forget()
+        else:
+            self.song_picker_btn.pack(side="right", before=self.lbl_status, padx=(8, 0))
+
+    def _close_song_picker(self):
+        if self._song_picker is not None:
+            self._song_picker.destroy()
+            self._song_picker = None
+            self.song_picker_btn.config(text="Choose song ▴")
+
+    def _toggle_song_picker(self):
+        if self._song_picker is not None:
+            self._close_song_picker()
+            return
+        if not self.library.songs:
+            self.status("No songs yet. Show the library in View to import a MIDI file.", "info")
+            return
+        panel = tk.Frame(self.root, bg=THEME["CARD"], padx=8, pady=8,
+                         highlightthickness=1, highlightbackground=THEME["BORDER"])
+        self._song_picker = panel
+        self.song_picker_btn.config(text="Close ▾")
+        query = tk.StringVar(master=panel)
+        search = make_entry(panel, query)
+        tk.Label(panel, text="Search songs", bg=THEME["CARD"], fg=THEME["MUTED"],
+                 font=FONT_SMALL).grid(row=0, column=0, sticky="w", padx=(0, 8), pady=(0, 6))
+        search.grid(row=0, column=1, columnspan=2, sticky="ew", ipady=3, pady=(0, 6))
+        panel.columnconfigure(1, weight=1)
+        rows_visible = 6 if self.piano.winfo_height() >= 230 else 4
+        tree = ttk.Treeview(panel, columns=("name", "players", "style", "length"), height=rows_visible,
+                            show="headings", selectmode="browse", style="Lib.Treeview")
+        for key, title, width in (("name", "Song", 190), ("players", "Players", 56),
+                                  ("style", "Style", 90), ("length", "Length", 58)):
+            tree.heading(key, text=title, anchor="w")
+            tree.column(key, width=width, stretch=key == "name", anchor="w")
+        scroll = ttk.Scrollbar(panel, command=tree.yview)
+        tree.config(yscrollcommand=scroll.set)
+        tree.grid(row=1, column=0, columnspan=2, sticky="ew")
+        scroll.grid(row=1, column=2, sticky="ns")
+
+        # Keep every arrangement accessible even when the hidden library has active filters.
+        songs = sorted(self.library.songs, key=SORT_KEYS[self.library.sort_var.get()])
+        count = self.n_tracks()
+        songs.sort(key=lambda song: song.count != count)
+        favorites = {str(path).casefold() for path in self.settings["favorites"]}
+        rows = []
+        for song in songs:
+            star = "★ " if self.library._favorite_key(song) in favorites else ""
+            rows.append((star + song.name, f"{song.count}P", STYLE_NAMES[song.style], fmt_time(song.duration)))
+
+        def fill(*_):
+            text = query.get().strip().casefold()
+            tree.delete(*tree.get_children())
+            for i, row in enumerate(rows):
+                if text in " ".join(row).casefold():
+                    tree.insert("", "end", iid=str(i), values=row)
+            children = tree.get_children()
+            if children:
+                tree.selection_set(children[0])
+                tree.focus(children[0])
+
+        def choose(event):
+            if event.type == tk.EventType.ButtonRelease:
+                if tree.identify_region(event.x, event.y) != "cell":
+                    return
+                iid = tree.identify_row(event.y)
+            else:
+                iid = tree.focus()
+            if iid:
+                self._close_song_picker()
+                self.open_entry(songs[int(iid)])
+            return "break"
+
+        search.bind("<Down>", lambda _e: tree.focus_set())
+        search.bind("<Return>", choose)
+        tree.bind("<Return>", choose)
+        tree.bind("<ButtonRelease-1>", choose)
+        trace = query.trace_add("write", fill)
+        panel.bind("<Destroy>", lambda _e: query.trace_remove("write", trace))
+        fill()
+        panel.place(in_=self.playback_panel, relx=1, x=-14, y=-6, anchor="se", width=440)
+        panel.lift()
+        search.focus_set()
 
     def _apply_view_visibility(self):
         if self.show_library_var.get():
@@ -4135,6 +4239,7 @@ class App:
 
         self.settings["show_library"] = bool(self.show_library_var.get())
         self.settings["show_player_boxes"] = bool(self.show_player_boxes_var.get())
+        self._sync_song_picker()
         self.settings.save()
         self.fit_height()
         self._refresh_toggles()
@@ -5115,7 +5220,19 @@ class App:
     # ---------- keyboard ----------
     def _bind_keys(self):
         self.root.bind("<Escape>", lambda _e: self.show_about() if self.about_panel is not None else None, add="+")
+        self.root.bind("<Escape>", lambda _e: self._close_song_picker(), add="+")
+        self.root.bind("<ButtonPress-1>", self._dismiss_song_picker, add="+")
         self.root.bind("<Control-f>", lambda e: self.library.focus_search())
+
+    def _dismiss_song_picker(self, event):
+        if self._song_picker is None or event.widget is self.song_picker_btn:
+            return
+        widget = event.widget
+        while widget is not None:
+            if widget is self._song_picker:
+                return
+            widget = getattr(widget, "master", None)
+        self._close_song_picker()
 
     # ---------- playback commands ----------
     def cmd_start(self):
@@ -5227,7 +5344,7 @@ class App:
 
         def put(cmd, always=False):
             def callback():
-                if not always and not self.hotkeys_on:
+                if not always and (not self.hotkeys_on or getattr(self, "_song_picker", None) is not None):
                     return
                 calibrator = self.calibrator
                 if (not always and calibrator is not None and calibrator.page in ("grid", "review")
