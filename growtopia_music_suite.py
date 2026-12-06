@@ -215,6 +215,31 @@ ANIMATED_THEMES = {
 # Each scene has a small pixel-art emblem for the title, menu and seek handle.
 # The four inks are the main color, shadow, highlight and contrasting detail.
 SCENES = {
+    "Rainbow": (("#ff638c", "#ffc558", "#6ce9b9", "#9175ff"), (
+        ".............", "....aaaaa....", "...abbbbba...", "..abcccccba..",
+        ".abcdddddcba.", ".abcd...dcba.", "abcd.....dcba",
+        "abcd.....dcba", "abcd.....dcba", "abcd.....dcba", ".............",
+        ".............", ".............")),
+    "Aurora": (("#4afccd", "#5682e6", "#d1fffa", "#a078fa"), (
+        "...........c.", ".......d.....", ".c....bd..aa.", "....dbda.aaa.",
+        "...dbbaaacaa.", "..dbbaacaaab.", ".bbaacaa..bb.", ".aacaa...b...",
+        ".aaa..c...c..", ".a...ccc.ccc.", "....cbbbcbbbc", "..bbbbbbbbbbb", ".............")),
+    "Ember": (("#ff7938", "#cb3044", "#fff498", "#ffbe32"), (
+        "......a......", ".....aaa.....", ".....baa.....", "..a..baaa....",
+        "..aa.bbaaa.a.", ".aaabadbaa.a.", ".baaadadaaab.", ".baaddddaaab.",
+        ".bbaddcddaab.", "..badcccdaa..", "...adcccda...", "....bdddb....", ".....bbb.....")),
+    "Storm": (("#88c8ff", "#5775aa", "#fff3ab", "#dae9ff"), (
+        "....aaaa.....", "...adddaaa...", "..addddddaa..", ".aaadddddaaa.",
+        "baaaaddaaaabb", "bbbbaaaabbbbb", ".....ccc.....", "....ccc...a..",
+        "..a.cccccc...", ".......cc....", "....a.cc..a..", ".....cc......", ".....c.......")),
+    "Neon": (("#ff5cdb", "#883bdb", "#67fff1", "#ff9c6b"), (
+        ".....ddd.....", "...ddddddd...", "..aaaaaaaaa..", "..aaaaaaaaa..",
+        ".............", "..bbbbbbbbb..", ".............", "ccccccccccccc",
+        "....c...c....", "...c.....c...", "..ccccccccc..", ".c.........c.", "c...........c")),
+    "Galaxy": (("#cd83ff", "#7056c4", "#ffd89b", "#fe86bc"), (
+        "...c.........", ".......c.....", ".....aaaa....", "...aaaaadd..c",
+        "...adddddb.cc", "..dddddbbcc..", "..dbbbbccbb..", "..bbbccbbbb..",
+        "..bccccbbb...", ".cccbbbbb....", "cc...........", ".........c...", ".............")),
     "Halloween": (("#ff882f", "#bf421b", "#ffdb68", "#76c773"), (
         ".......dd....", "......dd.....", "......d......", "..aaaabaaaa..",
         ".acaaabaaaba.", "acaaabaaaaabb", "aaaaaabaaaaab", "a..aaaba..aab",
@@ -270,6 +295,11 @@ def scene_track(root, name, hovered=False):
         for x in range(16):
             if name == "Christmas":
                 color = "#e85664" if (x + y) % 16 < 8 else "#ffeedb"
+            elif name in ANIMATED_THEMES:
+                colors = ANIMATED_THEMES[name]
+                color = colors[(x + y) % 16 * len(colors) // 16]
+                if y in (10, 15):
+                    color = _shade(color, 0.65)
             else:
                 color = blend(shadow, main, 0.45 if y < 13 else 0.12)
                 if x == 0 and y in (12, 13):
@@ -2017,6 +2047,7 @@ class PianoView(tk.Canvas):
                          highlightbackground=THEME["BORDER"], cursor="arrow")
         self.scene = scene
         self.particles = []
+        self._scene_frame = None
         self.zoom = 100
         self.on_zoom = None
         self.players = 1
@@ -2134,6 +2165,148 @@ class PianoView(tk.Canvas):
                x1, y1 + r, x1, y1]
         return self.create_polygon(pts, smooth=True, **kw)
 
+    def _light_ribbons(self, w, h):
+        aurora = self.scene == "Aurora"
+        colors = ANIMATED_THEMES[self.scene]
+        bands = []
+        if aurora:
+            for color in ("#7354eb", "#1bcdde", "#60ffb1"):
+                bands.append([self.create_polygon(0, 0, 0, 0, 0, 0, outline="",
+                              fill=blend("#071428", color, opacity)) for opacity in (0.12, 0.24, 0.43, 0.67)])
+            for layer in range(2):
+                points = [(0, h)]
+                for i in range(25):
+                    y = h * (0.80 + layer * 0.09 - 0.12 * abs(math.sin(i * 1.79 + layer)))
+                    points.append((w * i / 24, y))
+                self.create_polygon(*points, (w, h), fill=("#10283c", "#081a2b")[layer])
+        else:
+            for color in colors:
+                bands.append(self.create_line(0, 0, 1, 1, smooth=True, width=max(2, h * 0.021),
+                                               fill=blend("#110d26", color, 0.59)))
+
+        def frame(t):
+            for i, band in enumerate(bands):
+                if aurora:
+                    edge = []
+                    for j in range(33):
+                        phase = j * 0.24 + t * 0.47 + i * 1.25
+                        y = 0.39 + 0.07 * i + 0.105 * math.sin(phase) + 0.036 * math.sin(phase * 2.7 - t)
+                        edge.append((w * j / 32, h * y))
+                    for strip, depth in zip(band, (0.20, 0.105, 0.05, 0.014)):
+                        upper = [(x, y - h * depth) for x, y in reversed(edge)]
+                        self.coords(strip, *[v for point in edge + upper for v in point])
+                else:
+                    points = []
+                    for j in range(25):
+                        phase = j * 0.28 + t * 0.65 + i * 0.08
+                        y = 0.45 + 0.024 * i + 0.16 * math.sin(phase) + 0.046 * math.sin(phase * 2 - t)
+                        points.extend((w * j / 24, h * y))
+                    self.coords(band, *points)
+        return frame
+
+    def _neon_grid(self, w, h):
+        horizon = h * 0.65
+        r = min(h * 0.29, w * 0.20)
+        cx, cy = w / 2, horizon - r * 0.67
+        for i in range(24):
+            y = i / 12 - 1
+            span = r * math.sqrt(1 - y * y)
+            self.create_rectangle(cx - span, cy + r * y, cx + span, cy + r * (y + 0.082),
+                                  fill=blend("#ff9968", "#ab177d", i / 24), outline="")
+        for i in range(5):
+            self.create_line(cx - r, cy + i * r * 0.14, cx + r, cy + i * r * 0.14,
+                             fill="#241032", width=1 + i)
+        self.create_rectangle(0, horizon, w, h, fill="#130f2d", outline="")
+        for i in range(-12, 13):
+            self.create_line(cx + i * w / 40, horizon, cx + i * w / 10, h, fill="#5c2786")
+        self.create_line(0, horizon, w, horizon, fill="#ea65d7", width=2)
+        lines = [self.create_line(0, 0, w, 0, fill="#314783") for _ in range(10)]
+
+        def frame(t):
+            for i, line in enumerate(lines):
+                depth = ((t * 0.26 + i / len(lines)) % 1) ** 2
+                y = horizon + depth * (h - horizon)
+                self.coords(line, 0, y, w, y)
+        return frame
+
+    def _orbit(self, w, h):
+        x, y = w * 0.71, h * 0.43
+        r = min(h * 0.18, w * 0.12)
+        for scale, tint in ((1.35, "#29194c"), (1.18, "#402259"), (1.04, "#693c86")):
+            self.create_oval(x - r * scale, y - r * scale, x + r * scale, y + r * scale,
+                             fill=tint, outline="")
+
+        def orbit(angle, scale):
+            dx = r * scale * math.cos(angle)
+            return x + dx, y - dx * 0.29 + r * scale * 0.21 * math.sin(angle)
+
+        def ring(start):
+            for scale, color in ((1.65, "#8361c6"), (1.8, "#df84ce"), (1.92, "#6b5dba")):
+                points = [orbit(start + math.pi * j / 36, scale) for j in range(37)]
+                self.create_line(*points, width=max(1, r * 0.045), fill=color)
+
+        ring(math.pi)
+        self.create_oval(x - r, y - r, x + r, y + r, fill="#7048a4", outline="#cc76c3")
+        self.create_oval(x - r * 0.72, y - r * 0.77, x + r, y + r, fill="#392565", outline="")
+        ring(0)
+        moons = [self.create_oval(0, 0, 0, 0, fill=color, outline="") for color in ("#ffd8b8", "#7ecfff")]
+
+        def frame(t):
+            for i, moon in enumerate(moons):
+                angle = t * (0.75 - i * 0.28) + i * math.pi
+                mx, my = orbit(angle, 2.1 + i * 0.5)
+                size = max(2, r * 0.08) if math.sin(angle) > 0 or abs(mx - x) > r else 0
+                self.coords(moon, mx - size, my - size, mx + size, my + size)
+        return frame
+
+    def _fire(self, w, h):
+        flames = [self.create_polygon(0, 0, 1, 1, 0, 1, fill=color, smooth=True)
+                  for color in ("#612035", "#a12f30", "#de5625", "#ffa33c")]
+
+        def frame(t):
+            for i, flame in enumerate(flames):
+                points = [-10, h + 12]
+                for j in range(49):
+                    flicker = 0.52 + 0.27 * math.sin(j * 2.55 + t * 3 + i) + 0.21 * math.sin(j * 1.76 - t * 4)
+                    height = (0.38 - i * 0.105) * h * flicker
+                    points.extend((w * j / 48 + 5 * math.sin(t * 2 + j), h - height))
+                self.coords(flame, *points, w + 10, h + 12)
+        return frame
+
+    def _storm(self, w, h):
+        bolts = []
+        for i in range(3):
+            x = w * (0.2 + i * 0.29)
+            shape = [(0, 0), (4, 16), (-3, 27), (2, 26), (-6, 42), (1, 39), (-8, 58), (-5, 57), (-14, 79)]
+            scale = min(w * 0.006, h * 0.01)
+            direction = 1 if i != 1 else -1
+            points = [(x + dx * scale * direction, h * dy / 100) for dx, dy in shape]
+            branch = [points[4], (x - 12 * scale * direction, h * 0.47),
+                      (x - 11 * scale * direction, h * 0.52), (x - 18 * scale * direction, h * 0.60)]
+            bolts.append((self.create_line(*points, width=5, fill="#26344a"),
+                          self.create_line(*points, width=2, fill="#6388a4"),
+                          self.create_line(*branch, fill="#6388a4")))
+        for i in range(28):
+            x = i * w / 28
+            roof = h * (0.94 - 0.11 * abs(math.sin(3.59 * i)))
+            self.create_rectangle(x, roof, x + w / 28 + 1, h, fill="#101927", outline="")
+            for j in range(i % 4):
+                if roof + j * 5 + 5 < h:
+                    self.create_line(x + 3, roof + 4 + j * 5, x + 6, roof + 4 + j * 5, fill="#547997")
+        for i in range(12):
+            x = w * i / 11
+            radius = h * (0.12 + 0.06 * abs(math.sin(i * 5)))
+            self.create_oval(x - w / 9, -radius, x + w / 9, radius, outline="", fill="#202c43")
+
+        def frame(t):
+            for i, (halo, bolt, branch) in enumerate(bolts):
+                age = (t - i * 3) % 9
+                glow = max(0, 1 - abs(age - 0.48) / 0.48)
+                self.itemconfig(halo, fill=blend("#1c2939", "#6484ad", glow))
+                self.itemconfig(bolt, fill=blend("#3b526c", "#d0f1ff", glow))
+                self.itemconfig(branch, fill=blend("#364a62", "#9ad3f5", glow))
+        return frame
+
     def _draw_scene(self, w, h):
         """Build the scenery once per resize. Only the small foreground details move."""
         scene = self.scene
@@ -2200,7 +2373,13 @@ class PianoView(tk.Canvas):
                         disc(x + radius * math.cos(angle), y + radius * math.sin(angle),
                              radius * 0.76, blend(sky, main, 0.32 + j * 0.05))
                     disc(x, y, radius * 0.5, light)
-        ridge(0.86, 0.07, blend(ground, main, 0.12), 0)
+        if scene in ANIMATED_THEMES:
+            build = {"Rainbow": self._light_ribbons, "Aurora": self._light_ribbons,
+                     "Galaxy": self._orbit, "Neon": self._neon_grid,
+                     "Ember": self._fire, "Storm": self._storm}
+            self._scene_frame = build[scene](w, h)
+        else:
+            ridge(0.86, 0.07, blend(ground, main, 0.12), 0)
         if scene in ("Forest", "Christmas"):
             for i in range(20):
                 x, base = w * i / 19, h * 0.98
@@ -2236,7 +2415,8 @@ class PianoView(tk.Canvas):
                     if y + j * 7 + 6 < h:
                         self.create_rectangle(x + 4, y + j * 7 + 4, x + 7, y + j * 7 + 6,
                                               fill=blend(sky, light, 0.42), outline="")
-        ridge(0.96, 0.035, ground, 3)
+        if scene not in ANIMATED_THEMES:
+            ridge(0.96, 0.035, ground, 3)
         for i in range(1, self.COLS):
             x = i * self.colw
             self.create_line(x, 0, x, h, fill=THEME["BORDER"], stipple="gray25")
@@ -2245,7 +2425,9 @@ class PianoView(tk.Canvas):
             tint = blend(sky, light if i % 3 else main, 0.30 + 0.1 * (i % 4))
             if scene == "Christmas":
                 tint = blend(sky, "#e1fbff", 0.42 + 0.12 * (i % 4))
-            if scene == "Ocean":
+            if scene == "Storm":
+                item = self.create_line(0, 0, -4, 10 + 3 * r, fill=blend(sky, main, 0.35))
+            elif scene == "Ocean":
                 item = self.create_oval(0, 0, 2 * r, 2 * r, outline=tint)
             elif scene == "Rose":
                 item = self.create_polygon(0, 0, r * 2, -r, r, r, -r, r, fill=tint)
@@ -2256,11 +2438,16 @@ class PianoView(tk.Canvas):
 
     def animate_scene(self, now):
         w, h = self._size[0], self.fall_h
-        rising = self.scene in ("Halloween", "Ocean", "Forest")
+        if self._scene_frame:
+            self._scene_frame(now)
+        rising = self.scene in ("Halloween", "Ocean", "Forest", "Ember")
         for i, item in enumerate(self.particles):
             x = (i * 137 + 10 * math.sin(now * 0.75 + i)) % w
             y = (i * 79 + now * (8 + i % 9) * (-1 if rising else 1)) % max(1, h - 8)
-            if self.scene in ("Midnight", "Sunset"):
+            if self.scene == "Storm":
+                y = (i * 59 + now * (130 + i * 3)) % (h + 22) - 22
+                x = (i * 127 - y * 0.24) % w
+            elif self.scene in ("Midnight", "Sunset", "Galaxy", "Aurora", "Neon"):
                 y = (i * 79) % max(1, h * 0.6)
                 x = (i * 137 + now * 2) % w
             self.moveto(item, x, y)
@@ -2341,7 +2528,8 @@ class PianoView(tk.Canvas):
             self.create_line(mid, top, mid, y, fill=body, width=1, tags="n")
             return
         radius = min(width * 0.45, self.note_h * 0.58)
-        self._round(x1, top, x2, y, radius, fill=blend(lane_bg, body, 0.44), outline="", tags="n")
+        outline = "#100d1c" if self.scene in ANIMATED_THEMES else ""
+        self._round(x1, top, x2, y, radius, fill=blend(lane_bg, body, 0.44), outline=outline, tags="n")
         self._round(x1, top + self.note_h * 0.38, x2, y, radius, fill=body, outline="", tags="n")
         if width >= 10:
             shine = x1 + width * 0.22
@@ -4139,16 +4327,27 @@ class App:
         self.status(f"Note spacing  {percent}%   ·   Ctrl + scroll to adjust", "info")
 
     def _sync_song_picker(self):
-        if self.show_library_var.get() or self.show_player_boxes_var.get():
+        if self.show_library_var.get():
             self._close_song_picker()
             self.song_picker_btn.pack_forget()
-        else:
+        elif not self.song_picker_btn.winfo_manager():
             self.song_picker_btn.pack(side="right", before=self.lbl_status, padx=(8, 0))
+
+    def _focus_song_search(self, _event=None):
+        if self.show_library_var.get():
+            self.library.focus_search()
+        elif self._song_picker is None:
+            self._toggle_song_picker()
+        else:
+            self._picker_search.focus_set()
+            self._picker_search.select_range(0, "end")
+        return "break"
 
     def _close_song_picker(self):
         if self._song_picker is not None:
             self._song_picker.destroy()
             self._song_picker = None
+            self._picker_search = None
             self.song_picker_btn.config(text="Choose song ▴")
 
     def _toggle_song_picker(self):
@@ -4164,6 +4363,7 @@ class App:
         self.song_picker_btn.config(text="Close ▾")
         query = tk.StringVar(master=panel)
         search = make_entry(panel, query)
+        self._picker_search = search
         tk.Label(panel, text="Search songs", bg=THEME["CARD"], fg=THEME["MUTED"],
                  font=FONT_SMALL).grid(row=0, column=0, sticky="w", padx=(0, 8), pady=(0, 6))
         search.grid(row=0, column=1, columnspan=2, sticky="ew", ipady=3, pady=(0, 6))
@@ -4179,6 +4379,7 @@ class App:
         tree.config(yscrollcommand=scroll.set)
         tree.grid(row=1, column=0, columnspan=2, sticky="ew")
         scroll.grid(row=1, column=2, sticky="ns")
+        empty = tk.Label(tree, text="No matching songs", bg=THEME["PANEL"], fg=THEME["MUTED"], font=FONT)
 
         # Keep every arrangement accessible even when the hidden library has active filters.
         songs = sorted(self.library.songs, key=SORT_KEYS[self.library.sort_var.get()])
@@ -4198,8 +4399,11 @@ class App:
                     tree.insert("", "end", iid=str(i), values=row)
             children = tree.get_children()
             if children:
+                empty.place_forget()
                 tree.selection_set(children[0])
                 tree.focus(children[0])
+            else:
+                empty.place(relx=0.5, rely=0.55, anchor="center")
 
         def choose(event):
             if event.type == tk.EventType.ButtonRelease:
@@ -4338,16 +4542,13 @@ class App:
                                foreground="#ffffff", activeforeground=contrast_text(T["ACCENT"]))
         for name, palette in THEME_PRESETS:
             label = f"●   {name}"
-            if name in ANIMATED_THEMES:
-                target = animated_themes
-            elif name in SCENES:
-                scenes.add_command(label=f"  {name}", image=self.scene_icons.get(name), compound="left",
+            if name in SCENES:
+                target = animated_themes if name in ANIMATED_THEMES else scenes
+                target.add_command(label=f"  {name}", image=self.scene_icons.get(name), compound="left",
                                    foreground=T["TEXT"], command=lambda n=name: self.apply_theme(preset=n))
-                continue
             else:
-                target = solid_themes
-            target.add_command(label=label, foreground=palette["ACCENT"],
-                               command=lambda n=name: self.apply_theme(preset=n))
+                solid_themes.add_command(label=label, foreground=palette["ACCENT"],
+                                         command=lambda n=name: self.apply_theme(preset=n))
         action(appearance, "Custom accent…", self.choose_custom_theme)
         appearance.add_separator()
         piano_menu = make_menu(appearance)
@@ -4436,7 +4637,7 @@ class App:
             self._accent_widgets = []
 
     def _animate_theme_colors(self):
-        """Animate only the accent; keep window surfaces and menus stable."""
+        """Update control accents independently from the piano's animation frames."""
         colors = ANIMATED_THEMES.get(self.settings["theme_preset"])
         if not colors:
             return
@@ -4447,7 +4648,6 @@ class App:
         apply_accent(color)
         try:
             style = ttk.Style(self.root)
-            self._style_seek_slider(style)
             style.map("Lib.Treeview", background=[("selected", THEME["ACCENT_SOFT"])],
                       foreground=[("selected", contrast_text(THEME["ACCENT_SOFT"]))])
             for widget in self._accent_widgets:
@@ -5222,7 +5422,7 @@ class App:
         self.root.bind("<Escape>", lambda _e: self.show_about() if self.about_panel is not None else None, add="+")
         self.root.bind("<Escape>", lambda _e: self._close_song_picker(), add="+")
         self.root.bind("<ButtonPress-1>", self._dismiss_song_picker, add="+")
-        self.root.bind("<Control-f>", lambda e: self.library.focus_search())
+        self.root.bind("<Control-f>", self._focus_song_search)
 
     def _dismiss_song_picker(self, event):
         if self._song_picker is None or event.widget is self.song_picker_btn:
@@ -5478,8 +5678,9 @@ class App:
                 box.tick(shown)
             now = time.monotonic()
             if self.settings["theme_preset"] in SCENES and now >= self._scene_next:
-                self._scene_next = now + 0.08
-                self.piano.animate_scene(now)
+                self._scene_next = now + (0.03 if self.scene in ANIMATED_THEMES else 0.08)
+                if self.piano.winfo_ismapped():
+                    self.piano.animate_scene(now)
             if self.settings["theme_preset"] in ANIMATED_THEMES and now >= self._rainbow_next:
                 self._rainbow_next = now + 0.22
                 menus_open = False
