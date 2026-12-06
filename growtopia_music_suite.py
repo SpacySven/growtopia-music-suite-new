@@ -288,6 +288,7 @@ def piano_slot(note):
 
 
 BLACK_KEYS = [j + 0.5 for j, n in enumerate(NATURALS[:-1]) if n[0] in "cdfga"]
+PIANO_PITCHES = {piano_slot(name): pitch for pitch, name in GT_NOTES.items()}
 
 
 # ---------------------------
@@ -1881,6 +1882,50 @@ class ToggleSwitch(tk.Frame):
             self.command()
 
 
+class PianoPreview:
+    """Play short, overlapping piano notes through the Windows MIDI synthesizer."""
+
+    def __init__(self, widget):
+        self.widget = widget
+        self.device = ctypes.c_void_p()
+        self.pending = {}
+        widget.bind("<Destroy>", self.close, add="+")
+
+    def play(self, pitch):
+        if not IS_WINDOWS:
+            return False
+        midi = ctypes.windll.winmm
+        if not self.device.value:
+            # MIDI_MAPPER chooses the default output. Program 0 is acoustic grand piano.
+            if midi.midiOutOpen(ctypes.byref(self.device), -1, 0, 0, 0):
+                return False
+            if midi.midiOutShortMsg(self.device, 0xC0):
+                self.close()
+                return False
+        if pitch in self.pending:
+            self.widget.after_cancel(self.pending[pitch])
+            self._release(pitch)
+        if midi.midiOutShortMsg(self.device, 0x90 | (pitch << 8) | (82 << 16)):
+            self.close()
+            return False
+        self.pending[pitch] = self.widget.after(480, lambda: self._release(pitch))
+        return True
+
+    def _release(self, pitch):
+        self.pending.pop(pitch, None)
+        if self.device.value:
+            ctypes.windll.winmm.midiOutShortMsg(self.device, 0x80 | (pitch << 8))
+
+    def close(self, _event=None):
+        for job in self.pending.values():
+            self.widget.after_cancel(job)
+        self.pending.clear()
+        if self.device.value:
+            ctypes.windll.winmm.midiOutReset(self.device)
+            ctypes.windll.winmm.midiOutClose(self.device)
+            self.device = ctypes.c_void_p()
+
+
 class PianoView(tk.Canvas):
     """One piano for every player. White keys are the 14 natural notes, black keys the sharps and flats
     (every key has its name on it). Notes fall onto the key they are played on, in the colour of the player
@@ -1901,12 +1946,19 @@ class PianoView(tk.Canvas):
         self.white_ids, self.white_shade, self.black_ids = [], [], {}
         self.on_scrub = None                              # function(seconds): move through the song
         self._drag_y = None
+        self._pressed_slot = None
+        self._preview_slot = None
+        self._preview_job = None
+        self.preview = PianoPreview(self)
+        self.on_audio_error = None
         self.bind("<Configure>", self._on_configure)
         self.bind("<MouseWheel>", self._wheel)
         self.bind("<Button-4>", self._wheel)
         self.bind("<Button-5>", self._wheel)
         self.bind("<ButtonPress-1>", self._press)
+        self.bind("<ButtonRelease-1>", self._release_key)
         self.bind("<B1-Motion>", self._drag)
+        self.bind("<Destroy>", self._cancel_preview, add="+")
 
     # ---- scrolling through the song ----
     def _wheel(self, e):
@@ -1917,8 +1969,47 @@ class PianoView(tk.Canvas):
 
     def _press(self, e):
         self._drag_y = e.y
+        self._pressed_slot = self._key_at(e.x, e.y)
+
+    def _key_at(self, x, y):
+        top = self.fall_h + 3
+        if not (0 <= x < self._size[0] and top - 2 <= y < self._size[1]):
+            return None
+        if y <= top + self.black_h:
+            for pos in BLACK_KEYS:
+                left, right = self._lane(("black", pos))
+                if left <= x <= right:
+                    return ("black", pos)
+        if y >= top:
+            return ("white", min(self.COLS - 1, int(x / self.colw)))
+        return None
+
+    def _release_key(self, e):
+        slot = self._pressed_slot
+        self._pressed_slot = self._drag_y = None
+        if slot is None or slot != self._key_at(e.x, e.y):
+            return
+        if not self.preview.play(PIANO_PITCHES[slot]) and self.on_audio_error:
+            self.on_audio_error()
+        self._cancel_preview()
+        self._preview_slot = slot
+        self.render(self._pos)
+        self._preview_job = self.after(180, self._clear_preview)
+
+    def _cancel_preview(self, _event=None):
+        if self._preview_job is not None:
+            self.after_cancel(self._preview_job)
+            self._preview_job = None
+
+    def _clear_preview(self):
+        self._preview_slot = self._preview_job = None
+        self.render(self._pos)
 
     def _drag(self, e):
+        if self._pressed_slot is not None:
+            if abs(e.y - self._drag_y) < 4:
+                return
+            self._pressed_slot = None
         if self.on_scrub and self._drag_y is not None:
             self.on_scrub((e.y - self._drag_y) / self.pps)           # pull the notes down = later in the song
             self._drag_y = e.y
@@ -2010,14 +2101,15 @@ class PianoView(tk.Canvas):
         kind, at = slot
         cw = self.colw
         if kind == "white":
-            return at * cw + 2, (at + 1) * cw - 2
+            inset = min(2, cw * 0.06)
+            return at * cw + inset, (at + 1) * cw - inset
         c, bw = (at + 0.5) * cw, cw * 0.62
         return c - bw / 2, c + bw / 2
 
     def _note(self, x1, x2, y, color, dt, lane_bg):
         """A two-tone falling note whose rounded nose reaches the key on the beat."""
         mid = (x1 + x2) / 2
-        width = max(1.0, min((x2 - x1) * 0.8, self.note_h * 1.55))
+        width = max(1.0, (x2 - x1) * 0.86)
         x1, x2 = mid - width / 2, mid + width / 2
         top = y - self.note_h * 1.8
         fade = clamp(y / 20, 0.35, 1)
@@ -2057,7 +2149,9 @@ class PianoView(tk.Canvas):
                         elif f == previous[0] and color not in previous[1]:
                             previous[1].append(color)
                 else:
-                    blocks.append((dt, slots[i], p, color))
+                    blocks.append((dt, slots[i], color))
+        if self._preview_slot is not None:
+            lit[self._preview_slot] = (1.0, [THEME["ACCENT"]])
         for (kind, at), (f, colors) in lit.items():
             x1, x2 = self._lane((kind, at))
             bg = self.LANES[int(at) % 2]
@@ -2070,14 +2164,15 @@ class PianoView(tk.Canvas):
                                  fill=blend(bg, color, f), tags="n")
         # every note is full size and centred on its key. Only when two players hit the very same key at
         # the very same moment do they share it (side by side), so both colours can still be seen.
-        same = {}
-        for b in blocks:
-            same.setdefault((b[1], round(b[0], 2)), []).append(b)
-        for (slot, _), members in same.items():
+        naturals, accidentals = {}, {}
+        for dt, slot, color in blocks:
+            group = naturals if slot[0] == "white" else accidentals
+            group.setdefault((slot, round(dt, 2)), []).append((dt, color))
+        # Draw narrow accidentals in front, just as on the keyboard.
+        for (slot, _), members in (naturals | accidentals).items():
             x1, x2 = self._lane(slot)
-            members.sort(key=lambda b: b[2])
             sub = (x2 - x1) / len(members)
-            for k, (dt, _s, p, color) in enumerate(members):
+            for k, (dt, color) in enumerate(members):
                 self._note(x1 + k * sub + 0.5, x1 + (k + 1) * sub - 0.5, fh - dt * self.pps, color, dt, self.LANES[int(slot[1]) % 2])
         for i, rid in enumerate(self.white_ids):
             hit = lit.get(("white", i))
@@ -2957,7 +3052,12 @@ class LibraryPanel(tk.Frame):
         new_map_btn = make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL)
         new_map_btn.pack(side="right")
         Tooltip(new_map_btn, ("New map", "Create and save a note map for the Growtopia window."))
+        self.map_star = make_button(head, "☆", self._favorite_selected_map, "secondary", font=FONT_SMALL, padx=8)
+        self.map_star.pack(side="right", padx=(0, 6))
+        self.map_star.set_enabled(False, "secondary")
+        Tooltip(self.map_star, ("Favorite note map", "Select a map, then click the star to add or remove it from favorites."))
         self.map_tree = self._tree(6, "type", "Coordinates")
+        self.map_tree.bind("<<TreeviewSelect>>", self._update_map_star)
         self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Button-3>", self._popup_map)
@@ -3091,6 +3191,8 @@ class LibraryPanel(tk.Frame):
             self.lbl_empty.grid()
 
     def _fill_maps(self):
+        selection = self.map_tree.selection()
+        selected = self.map_items.get(selection[0]) if selection else None
         self.map_items = {}
         self.map_tree.delete(*self.map_tree.get_children())
         for n, e in enumerate(self.maps):
@@ -3099,6 +3201,21 @@ class LibraryPanel(tk.Frame):
             iid = f"m{n}"
             self.map_items[iid] = e
             self.map_tree.insert("", "end", iid=iid, values=(("★ " if self._is_favorite(e) else "") + e.name, "Window" if e.info else "Screen"))
+            if selected and selected.path == e.path:
+                self.map_tree.selection_set(iid)
+                self.map_tree.see(iid)
+        self._update_map_star()
+
+    def _update_map_star(self, _event=None):
+        entry = self._entry_at(self.map_tree, self.map_items)
+        starred = entry is not None and self._is_favorite(entry)
+        self.map_star.config(text="★" if starred else "☆")
+        self.map_star.set_enabled(entry is not None, "primary" if starred else "secondary")
+
+    def _favorite_selected_map(self):
+        entry = self._entry_at(self.map_tree, self.map_items)
+        if entry is not None:
+            self._toggle_favorite(entry)
 
     # ---- mouse and keys ----
     def _entry_at(self, tree, items, event=None):
@@ -3134,8 +3251,10 @@ class LibraryPanel(tk.Frame):
             favorites[key] = str(entry.path.resolve())
         self.app.settings["favorites"] = sorted(favorites.values(), key=str.casefold)
         self.app.settings.save()
-        self._fill(force=True)
-        self._fill_maps()
+        if entry.kind == "map":
+            self._fill_maps()
+        else:
+            self._fill(force=True)
 
     def _popup_song(self, event):
         entry = self._entry_at(self.tree, self.items, event)
@@ -3627,6 +3746,8 @@ class App:
                           relief="flat", overrelief="flat", bd=0, padx=2, pady=0, cursor="hand2",
                           highlightthickness=1, highlightbackground=T["BG"], highlightcolor=T["ACCENT"])
         title.pack(side="left", padx=(0, 10))
+        self.title_button = title
+        self.about_panel = None
         Tooltip(title, ("About Growtopia Music Suite", "Click for an overview and playback shortcuts."))
 
         self.menu_btn = make_button(header, "Menu", self._show_main_menu, "secondary", font=FONT_SMALL, padx=10)
@@ -3701,7 +3822,8 @@ class App:
         self.piano = PianoView(self.content_frame, height=180)
         self.piano.pack(fill="both", expand=True)
         self.piano.on_scrub = self.scrub
-        self.piano_tip = Tooltip(self.piano, ("Piano display", "Scroll or drag over the piano to follow the song."),
+        self.piano.on_audio_error = lambda: self.status("Piano preview needs a Windows MIDI output.", "warn")
+        self.piano_tip = Tooltip(self.piano, ("Piano display", "Click a key to hear it. Scroll or drag to move through the song."),
                                  delay=700)
         self.boxes_frame = tk.Frame(self.content_frame, bg=T["BG"], height=135)
         if self.show_player_boxes_var.get():
@@ -3922,14 +4044,29 @@ class App:
         return menu
 
     def show_about(self):
-        messagebox.showinfo(
-            f"About {APP_NAME}",
-            "Import a MIDI file and play it in Growtopia with one to four players. "
-            "Each player uses a note map to match the song to notes in their game window.\n\n"
-            "Playback shortcuts\n9   Start     8   Pause or resume     0   Stop\n"
-            "− / =   Change tempo     F10   Emergency stop",
-            parent=self.root,
-        )
+        if self.about_panel is not None:
+            self.about_panel.destroy()
+            self.about_panel = None
+            return
+        panel = tk.Frame(self.root, bg=THEME["CARD"], highlightthickness=1,
+                         highlightbackground=THEME["BORDER"], padx=16, pady=12)
+        self.about_panel = panel
+        head = tk.Frame(panel, bg=THEME["CARD"])
+        head.pack(fill="x")
+        tk.Label(head, text=APP_NAME, font=FONT_BOLD, bg=THEME["CARD"], fg=THEME["TEXT"]).pack(side="left")
+        close = make_button(head, "Close", self.show_about, "secondary", font=FONT_SMALL, padx=8)
+        close.pack(side="right")
+        for text, font, color in (
+            (f"Version {APP_VERSION}  ·  SpacySven", FONT_SMALL, "MUTED"),
+            ("Import a MIDI file, choose one to four players and load a note map for each game window. "
+             "Click a piano key to hear its pitch.", FONT, "TEXT"),
+            ("9  Start     8  Pause or resume     0  Stop\n− / =  Tempo     F10  Emergency stop", FONT_SMALL, "MUTED"),
+        ):
+            tk.Label(panel, text=text, bg=THEME["CARD"], fg=THEME[color], font=font,
+                     wraplength=340, justify="left").pack(anchor="w", pady=(6, 0))
+        panel.place(in_=self.title_button, rely=1, y=8)
+        panel.lift()
+        close.focus_set()
 
     def _show_main_menu(self):
         self.menu.tk_popup(self.menu_btn.winfo_rootx(),
@@ -4746,6 +4883,7 @@ class App:
 
     # ---------- keyboard ----------
     def _bind_keys(self):
+        self.root.bind("<Escape>", lambda _e: self.show_about() if self.about_panel is not None else None, add="+")
         self.root.bind("<Control-f>", lambda e: self.library.focus_search())
 
     # ---------- playback commands ----------
