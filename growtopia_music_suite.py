@@ -94,6 +94,7 @@ THEME = {
     "VIS_GLOW": "#ffcc00",
 }
 DARK_BASE_THEME = {
+    "PLAY": "#39d98a", "PAUSE": "#ffc107", "PLAY_HOVER": "#2fb872", "PAUSE_HOVER": "#e0a800",
     "BG": "#07060a", "CARD": "#0f0d13", "PANEL": "#15121a",
     "PANEL_DARK": "#0b0a0f", "BORDER": "#2a2433",
     "TEXT": "#f3eaff", "MUTED": "#9c90a8",
@@ -211,6 +212,72 @@ ANIMATED_THEMES = {
     "Neon": ("#f45cff", "#42f5e9", "#c5ff4a", "#ff4f91", "#a65cff", "#f45cff"),
     "Galaxy": ("#f480cf", "#aa84ff", "#637fff", "#50c8ed", "#b58cff", "#f480cf"),
 }
+# Each scene has a small pixel-art emblem for the title, menu and seek handle.
+# The four inks are the main color, shadow, highlight and contrasting detail.
+SCENES = {
+    "Halloween": (("#ff882f", "#bf421b", "#ffdb68", "#76c773"), (
+        ".......dd....", "......dd.....", "......d......", "..aaaabaaaa..",
+        ".acaaabaaaba.", "acaaabaaaaabb", "aaaaaabaaaaab", "a..aaaba..aab",
+        "a...aab...aab", "aabaaabaaabab", ".aa..a.a..ab.", ".baaaabaaabb.", "...bbbbbbb...")),
+    "Christmas": (("#44bf86", "#147653", "#ffdf75", "#ff5563"), (
+        "......c......", ".....ccc.....", "......a......", ".....aaa.....",
+        "....acaab....", "...aaaadbb...", ".....aaa.....", "....adaac....",
+        "...caaaabb...", "..aaaacaaab..", ".aacaaaadabb.", "....bbbbb....", ".....ccc.....")),
+    "Ocean": (("#32cad9", "#247ac1", "#d6ffff", "#77eede"), (
+        ".............", "......cccc...", "....ccaaacc..", "...cdaaaa.ac.",
+        "..cdaabb.....", "..cdaab......", ".cdaabb....c.", ".caaabb...ca.",
+        "cdaaabbbccaa.", "aaabbbbbaaaa.", ".bbbaaaaabb..", "...bbbbbb....", ".............")),
+    "Midnight": (("#91b8ff", "#5062bb", "#ffe9a5", "#ffffff"), (
+        "......aa.....", "....aaa...d..", "...aca...ddd.", "..acaa....d..",
+        ".acaaa.......", ".acaaa.......", ".aaaaab......", ".aaaaaab....a",
+        "..aaaaaabbaa.", "..baaaaaaab..", "...bbaaaab...", ".....bbb.....", ".............")),
+    "Sunset": (("#ff9763", "#f45b65", "#ffe69a", "#bf578d"), (
+        "......c......", "..c.......c..", ".....ccc.....", "...ccaaacc...",
+        "..caaaaaaac..", "..aaaaaaaaa..", ".aaaaaaaaaaa.", ".............",
+        "bbbbbbbbbbbbb", ".............", "..ddddddddd..", ".............", "....ddddd....")),
+    "Forest": (("#5bcb70", "#208269", "#dcf589", "#abcd54"), (
+        "..........aa.", ".......aaaab.", ".....aaadaab.", "...aaaaacaab.",
+        "..aaaaacaabb.", ".aaaaacaabb..", ".aaaacaaabb..", ".aaacaaabb...",
+        ".aacaaabb....", "..caabb......", ".dcbbb.......", ".d...........", "d............")),
+    "Arctic": (("#9cdcf8", "#59aee8", "#ffffff", "#b0fff3"), (
+        "......c......", "....a.c.a....", ".a...aca...a.", "..a...c...a..",
+        ".aaa..c..aaa.", "....acdca....", "ccccccdcccccc", "....acdca....",
+        ".aaa..c..aaa.", "..a...c...a..", ".a...aca...a.", "....a.c.a....", "......c......")),
+    "Rose": (("#f06fa4", "#ab356e", "#ffc1d4", "#5aba87"), (
+        "....aaaa.....", "..aacccaba...", ".acaaabacaa..", ".acaabbabaa..",
+        ".aaaaccabaa..", "..baaaaabb...", "...bbabb.....", ".....dd......",
+        "..ddd.d.dddd.", "...dddd.ddd..", ".....ddd.....", "......d......", "......d......")),
+}
+
+
+def scene_icon(root, name):
+    colors, rows = SCENES[name]
+    image = tk.PhotoImage(master=root, width=13, height=13)
+    inks = dict(zip("abcd", colors))
+    for y, row in enumerate(rows):
+        for x, ink in enumerate(row):
+            if ink in inks:
+                image.put(inks[ink], to=(x, y))
+    return image.zoom(2)
+
+
+def scene_track(root, name, hovered=False):
+    """A repeating strip behind the seek handle, with an easy-to-grab hit area."""
+    main, shadow, light, _ = SCENES[name][0]
+    strip = tk.PhotoImage(master=root, width=16, height=26)
+    strip.put(THEME["CARD"], to=(0, 0, 16, 26))
+    for y in range(10, 16):
+        for x in range(16):
+            if name == "Christmas":
+                color = "#e85664" if (x + y) % 16 < 8 else "#ffeedb"
+            else:
+                color = blend(shadow, main, 0.45 if y < 13 else 0.12)
+                if x == 0 and y in (12, 13):
+                    color = light
+            strip.put(_shade(color, 0.72) if hovered else color, to=(x, y))
+    return strip
+
+
 PIANO_SKINS = {
     "Classic": {"white": "#e4deee", "shade": "#c3b9d2", "black": "#16131c",
                 "lanes": ("#0b0910", "#0f0c15")},
@@ -454,6 +521,7 @@ class Settings:
         "theme_preset": "Classic Purple",
         "custom_palette": {},
         "piano_skin": "Classic",
+        "piano_zoom": 100,
         "player_palette": "Classic",
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
@@ -1553,8 +1621,8 @@ def make_button(parent, text, command, kind="secondary", accent=None, width=None
         return {
             "primary": (accent, contrast_text(accent), _shade(accent, 0.82)),
             "secondary": (THEME["PANEL"], accent, THEME["BORDER"]),
-            "warn": (THEME["WARNING"], "#000000", "#e0a800"),
-            "success": (THEME["SUCCESS"], "#000000", "#2fb872"),
+            "warn": (THEME.get("PAUSE", THEME["WARNING"]), "#000000", THEME.get("PAUSE_HOVER", "#e0a800")),
+            "success": (THEME.get("PLAY", THEME["SUCCESS"]), "#000000", THEME.get("PLAY_HOVER", "#2fb872")),
             "ghost": (parent.cget("bg"), THEME["MUTED"], THEME["PANEL"]),
             "disabled": (THEME["PANEL"], "#4d4559", THEME["PANEL"]),
         }[k]
@@ -1651,13 +1719,16 @@ def apply_accent(color):
 
 
 def apply_theme_preset(name):
-    """Keep solid themes on neutral surfaces and use the preset palette for animated themes."""
+    """Classic colors are accents. Scenes and animated themes own their full surface palette."""
     palette = next((colors for title, colors in THEME_PRESETS if title == name), None)
     if palette is None:
         return False
     THEME.update(DARK_BASE_THEME)
-    if name in ANIMATED_THEMES:
+    if name in ANIMATED_THEMES or name in SCENES:
         THEME.update(palette)
+        if name in SCENES:
+            main, _, light, _ = SCENES[name][0]
+            THEME.update(PLAY=main, PAUSE=light, PLAY_HOVER=_shade(main, 0.83), PAUSE_HOVER=_shade(light, 0.83))
     else:
         THEME["ACCENT"] = palette["ACCENT"]
         THEME["ACCENT_SOFT"] = palette["ACCENT_SOFT"]
@@ -1941,9 +2012,13 @@ class PianoView(tk.Canvas):
     WHITE, WHITE_SHADE, BLACK = "#e4deee", "#c3b9d2", "#16131c"
     LANES = ("#0b0910", "#0f0c15")
 
-    def __init__(self, parent, height=150):
+    def __init__(self, parent, height=150, scene=None):
         super().__init__(parent, width=420, height=height, bg=THEME["VIS_BG"], highlightthickness=1,
                          highlightbackground=THEME["BORDER"], cursor="arrow")
+        self.scene = scene
+        self.particles = []
+        self.zoom = 100
+        self.on_zoom = None
         self.players = 1
         self.data = [([], []) for _ in range(4)]          # per player: sorted times, key slots
         self.colw, self.fall_h, self.key_h, self.black_h, self.note_h = 30.0, 80, 46, 28, 11
@@ -1966,9 +2041,19 @@ class PianoView(tk.Canvas):
         self.bind("<Destroy>", self._cancel_preview, add="+")
 
     # ---- scrolling through the song ----
+    @property
+    def pixels_per_second(self):
+        return self.PIXELS_PER_SECOND * self.zoom / 100
+
     def _wheel(self, e):
+        up = getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0
+        if e.state & 0x4:  # Ctrl changes the view, even during playback.
+            self.zoom = clamp(self.zoom + (25 if up else -25), 50, 300)
+            self.render(self._pos)
+            if self.on_zoom:
+                self.on_zoom(self.zoom)
+            return "break"
         if self.on_scrub:
-            up = getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0
             big = bool(getattr(e, "state", 0) & 0x1)                  # Shift = bigger steps
             self.on_scrub((1.0 if big else 0.25) * (1 if up else -1))
 
@@ -2016,7 +2101,7 @@ class PianoView(tk.Canvas):
                 return
             self._pressed_slot = None
         if self.on_scrub and self._drag_y is not None:
-            self.on_scrub((e.y - self._drag_y) / self.PIXELS_PER_SECOND)
+            self.on_scrub((e.y - self._drag_y) / self.pixels_per_second)
             self._drag_y = e.y
 
     # ---- data ----
@@ -2049,6 +2134,137 @@ class PianoView(tk.Canvas):
                x1, y1 + r, x1, y1]
         return self.create_polygon(pts, smooth=True, **kw)
 
+    def _draw_scene(self, w, h):
+        """Build the scenery once per resize. Only the small foreground details move."""
+        scene = self.scene
+        (main, shadow, light, detail), _ = SCENES[scene]
+        sky = THEME["PANEL_DARK"]
+        horizon = blend(THEME["CARD"], main, 0.26)
+        ground = blend(sky, shadow, 0.10)
+        for i in range(32):
+            self.create_rectangle(0, h * i / 32, w, h * (i + 1) / 32 + 1,
+                                  fill=blend(sky, horizon, (i / 31) ** 1.6), outline="")
+        unit = min(h, w * 0.60)
+
+        def disc(x, y, radius, color):
+            self.create_oval(x - radius, y - radius, x + radius, y + radius, fill=color, outline="")
+
+        def ridge(level, amplitude, color, phase):
+            points = [(0, h)]
+            for i in range(49):
+                wave = math.sin(i * 0.22 + phase) + 0.35 * math.cos(i * 0.47)
+                points.append((w * i / 48, h * level + unit * amplitude * wave))
+            self.create_polygon(*points, (w, h), fill=color, outline="")
+
+        if scene in ("Halloween", "Midnight", "Sunset", "Rose"):
+            x, y = 0.79 * w, h * (0.68 if scene == "Sunset" else 0.28)
+            radius = unit * (0.19 if scene == "Sunset" else 0.105)
+            for scale, strength in ((1.36, 0.08), (1.16, 0.13), (1, 0.43)):
+                disc(x, y, radius * scale, blend(sky, light, strength))
+            if scene == "Midnight":
+                disc(x + radius * 0.4, y - radius * 0.28, radius * 0.96, sky)
+            if scene == "Sunset":
+                for i in range(5):
+                    edge = radius * math.sqrt(1 - (i / 5) ** 2)
+                    self.create_line(x - edge, y + i * radius / 5, x + edge, y + i * radius / 5,
+                                     fill=horizon, width=1 + i)
+        if scene == "Arctic":
+            for i in range(7):
+                x = w * i / 6
+                y = h - unit * (0.27 + 0.18 * abs(math.cos(i * 2)))
+                r = w * 0.19
+                self.create_polygon(x - r, h, x, y, x + r, h, fill=blend(sky, main, 0.25))
+                self.create_polygon(x, y, x + r * 0.28, h, x + r, h, fill=blend(sky, main, 0.12))
+                self.create_polygon(x - r * 0.22, y + (h - y) * 0.22, x, y,
+                                    x + r * 0.22, y + (h - y) * 0.22, x, y + (h - y) * 0.14,
+                                    fill=blend(sky, light, 0.48))
+        if scene == "Ocean":
+            for i in range(6):
+                x = i * w / 5
+                self.create_polygon(x, 0, x + w * 0.06, 0, x - w * 0.14, h * 0.76,
+                                    fill=blend(sky, main, 0.09))
+            for i in range(7):
+                x, y = w * (0.18 + i * 0.047), h * (0.52 + math.sin(i * 4) * 0.08)
+                self.create_oval(x - 7, y - 3, x + 7, y + 3, fill=sky, outline="")
+                self.create_polygon(x - 5, y, x - 11, y - 4, x - 11, y + 4, fill=sky)
+        if scene == "Rose":
+            for i in range(3):
+                end_x, end_y = unit * (0.63 - 0.17 * i), unit * (0.12 + 0.16 * i)
+                self.create_line(0, 0, end_x * 0.43, end_y * 0.77, end_x, end_y,
+                                 smooth=True, width=3, fill=blend(sky, shadow, 0.38))
+                for j in range(1, 6):
+                    x, y = j * end_x / 5, end_y * (j / 5) ** 0.72
+                    radius = min(unit * 0.018, 6)
+                    for k in range(5):
+                        angle = k * math.tau / 5
+                        disc(x + radius * math.cos(angle), y + radius * math.sin(angle),
+                             radius * 0.76, blend(sky, main, 0.32 + j * 0.05))
+                    disc(x, y, radius * 0.5, light)
+        ridge(0.86, 0.07, blend(ground, main, 0.12), 0)
+        if scene in ("Forest", "Christmas"):
+            for i in range(20):
+                x, base = w * i / 19, h * 0.98
+                height = unit * (0.16 + 0.23 * (0.5 + 0.5 * math.sin(i * 8)))
+                for level in range(3):
+                    y = base - height + level * height * 0.23
+                    r = height * (0.18 + 0.055 * level)
+                    self.create_polygon(x, y, x - r, y + height * 0.48, x + r, y + height * 0.48,
+                                        fill=blend(ground, shadow, 0.27 if i % 2 else 0.14))
+                    if scene == "Christmas" and i % 4 == 1:
+                        disc(x + (-1) ** level * r * 0.45, y + height * 0.33, 1.6, (light, detail, main)[level])
+                if scene == "Christmas" and i % 4 == 1:
+                    disc(x, base - height, 2, light)
+        elif scene == "Halloween":
+            # Crooked roofs, a small lit attic and a pair of bats against the moon.
+            for x, size in ((w * 0.13, unit * 0.31), (w * 0.21, unit * 0.21)):
+                y = h - size
+                self.create_rectangle(x - size * 0.22, y, x + size * 0.22, h, fill=sky, outline="")
+                self.create_polygon(x - size * 0.30, y, x + size * 0.08, y - size * 0.44,
+                                    x + size * 0.30, y, fill=sky)
+                for side in (-1, 1):
+                    cx = x + size * 0.10 * side
+                    self.create_rectangle(cx - 2, y + 5, cx + 2, y + size * 0.18,
+                                          fill=blend(main, sky, 0.26), outline="")
+            for x, y in ((0.74 * w, h * 0.27), (0.84 * w, h * 0.38)):
+                self.create_polygon(x - 12, y - 4, x - 5, y - 3, x, y, x + 5, y - 3, x + 12, y - 4,
+                                    x + 7, y + 2, x + 4, y + 1, x, y + 5, x - 4, y + 1, x - 7, y + 2, fill=sky)
+        elif scene == "Midnight":
+            for i in range(25):
+                x, y = i * w / 25, h - unit * (0.13 + 0.14 * (i * 7 % 13) / 12)
+                self.create_rectangle(x, y, x + w / 26, h, fill=ground, outline="")
+                for j in range(2 + i % 3):
+                    if y + j * 7 + 6 < h:
+                        self.create_rectangle(x + 4, y + j * 7 + 4, x + 7, y + j * 7 + 6,
+                                              fill=blend(sky, light, 0.42), outline="")
+        ridge(0.96, 0.035, ground, 3)
+        for i in range(1, self.COLS):
+            x = i * self.colw
+            self.create_line(x, 0, x, h, fill=THEME["BORDER"], stipple="gray25")
+        for i in range(min(32, max(8, w // 32))):
+            r = 1 + i % 3
+            tint = blend(sky, light if i % 3 else main, 0.30 + 0.1 * (i % 4))
+            if scene == "Christmas":
+                tint = blend(sky, "#e1fbff", 0.42 + 0.12 * (i % 4))
+            if scene == "Ocean":
+                item = self.create_oval(0, 0, 2 * r, 2 * r, outline=tint)
+            elif scene == "Rose":
+                item = self.create_polygon(0, 0, r * 2, -r, r, r, -r, r, fill=tint)
+            else:
+                item = self.create_oval(0, 0, r, r, outline="", fill=tint)
+            self.particles.append(item)
+        self.animate_scene(time.monotonic())
+
+    def animate_scene(self, now):
+        w, h = self._size[0], self.fall_h
+        rising = self.scene in ("Halloween", "Ocean", "Forest")
+        for i, item in enumerate(self.particles):
+            x = (i * 137 + 10 * math.sin(now * 0.75 + i)) % w
+            y = (i * 79 + now * (8 + i % 9) * (-1 if rising else 1)) % max(1, h - 8)
+            if self.scene in ("Midnight", "Sunset"):
+                y = (i * 79) % max(1, h * 0.6)
+                x = (i * 137 + now * 2) % w
+            self.moveto(item, x, y)
+
     def _build(self):
         w, h = self.winfo_width(), self.winfo_height()
         if w < 60 or h < 60:
@@ -2059,12 +2275,16 @@ class PianoView(tk.Canvas):
         self.fall_h = h - self.key_h
         self.colw = cw = w / self.COLS
         self.delete("all")
+        self.particles.clear()
+        if self.scene:
+            self._draw_scene(w, self.fall_h)
         self.white_ids, self.white_shade, self.black_ids = [], [], {}
         label_font = ("Segoe UI", 8 if self.key_h >= 60 else 7, "bold")
         top = self.fall_h + 3
         for i in range(self.COLS):
             x1, x2 = i * cw, (i + 1) * cw
-            self.create_rectangle(x1, 0, x2, self.fall_h, fill=self.LANES[i % 2], outline="")
+            if not self.scene:
+                self.create_rectangle(x1, 0, x2, self.fall_h, fill=self.LANES[i % 2], outline="")
             lip = max(3, self.key_h * 0.075)
             self.white_shade.append(self._round(x1 + 0.6, top, x2 - 0.6, h - 2, 3,
                                                 fill=self.WHITE_SHADE, outline=""))
@@ -2139,7 +2359,7 @@ class PianoView(tk.Canvas):
             times, slots = self.data[p] if p < len(self.data) else ([], [])
             color = PLAYER_COLORS[p]
             lo = bisect.bisect_left(times, pos - 0.22)
-            hi = bisect.bisect_right(times, pos + fh / self.PIXELS_PER_SECOND)
+            hi = bisect.bisect_right(times, pos + fh / self.pixels_per_second)
             for i in range(lo, hi):
                 dt = times[i] - pos
                 if dt <= 0:                                   # just played: light the key
@@ -2173,7 +2393,7 @@ class PianoView(tk.Canvas):
             x1, x2 = self._lane(slot)
             sub = (x2 - x1) / len(members)
             for k, (dt, color) in enumerate(members):
-                y = fh - dt * self.PIXELS_PER_SECOND
+                y = fh - dt * self.pixels_per_second
                 self._note(x1 + k * sub + 0.5, x1 + (k + 1) * sub - 0.5,
                            y, color, dt, self.LANES[int(slot[1]) % 2])
         for i, rid in enumerate(self.white_ids):
@@ -3614,6 +3834,9 @@ class App:
         self._toggles = []
         self._last_status = ("", "info")
         self._rainbow_next = 0.0
+        self._scene_next = 0.0
+        self.scene_icons = {name: scene_icon(root, name) for name in SCENES}
+        self.scene_tracks = {}
         self.piano_skin_var = tk.StringVar(value=self.settings["piano_skin"])
         self.player_palette_var = tk.StringVar(value=self.settings["player_palette"])
         self.hotkeys_var.trace_add("write", lambda *a: self._refresh_toggles())
@@ -3647,6 +3870,8 @@ class App:
     # ---------- style ----------
     def _setup_style(self):
         st = ttk.Style(self.root)
+        preset = self.settings["theme_preset"]
+        self.scene = preset if preset in SCENES else None
         try:
             st.theme_use("clam")
         except Exception:
@@ -3665,6 +3890,22 @@ class App:
         st.map("Vertical.TScrollbar", background=[("active", T["ACCENT_SOFT"]), ("disabled", T["PANEL_DARK"])],
                lightcolor=[("active", T["ACCENT_SOFT"])], darkcolor=[("active", T["ACCENT_SOFT"])])
         self._style_seek_slider(st)
+        self.seek_style = "Horizontal.TScale"
+        if self.scene:
+            self.seek_style = f"{self.scene}.Horizontal.TScale"
+            handle = f"{self.scene}.Horizontal.Scale.slider"
+            trough = f"{self.scene}.Horizontal.Scale.trough"
+            if handle not in st.element_names():
+                normal = scene_track(self.root, self.scene)
+                hover = scene_track(self.root, self.scene, hovered=True)
+                self.scene_tracks[self.scene] = (normal, hover)
+                st.element_create(trough, "image", normal, ("pressed", hover), ("user1", hover), sticky="ew")
+                st.element_create(handle, "image", self.scene_icons[self.scene])
+            st.layout(self.seek_style, [
+                (trough, {"sticky": "nswe", "children": [
+                    (handle, {"side": "left", "sticky": ""})
+                ]})
+            ])
         st.configure("Neon.Horizontal.TProgressbar", troughcolor=T["PANEL_DARK"], background=T["ACCENT"],
                      bordercolor=T["PANEL_DARK"], lightcolor=T["ACCENT"], darkcolor=T["ACCENT"])
         st.configure("TCombobox", fieldbackground=T["PANEL"], background=T["PANEL"], foreground=T["TEXT"],
@@ -3736,65 +3977,61 @@ class App:
                           activebackground=T["PANEL"], activeforeground=T["TEXT"], font=FONT_LARGE,
                           relief="flat", overrelief="flat", bd=0, padx=2, pady=0, cursor="hand2",
                           highlightthickness=1, highlightbackground=T["BG"], highlightcolor=T["ACCENT"])
-        title.pack(side="left", padx=(0, 10))
+        header.columnconfigure(0, weight=1)
+        title.grid(row=0, column=0, sticky="w", padx=(0, 10))
+        if self.scene:
+            title.config(image=self.scene_icons[self.scene], compound="left", padx=6)
         self.title_button = title
         self.about_panel = None
         Tooltip(title, ("About Growtopia Music Suite", "Click for an overview and playback shortcuts."))
 
         self.menu_btn = make_button(header, "Menu", self._show_main_menu, "secondary", font=FONT_SMALL, padx=10)
         self.menu = self._build_menu(self.menu_btn)
-        self.menu_btn.pack(side="right", padx=(6, 0))
+        self.menu_btn.grid(row=0, column=3, padx=(6, 0))
+        self.view_btn = make_button(header, "View ▾", self._show_view_menu, "secondary", font=FONT_SMALL, padx=10)
+        self.view_btn.grid(row=0, column=2, padx=(6, 0))
 
-        self.remember_btn = make_button(header, "Save positions", self.remember_positions,
+        controls = tk.Frame(header, bg=T["BG"])
+        controls.grid(row=0, column=1)
+        self.remember_btn = make_button(controls, "Save positions", self.remember_positions,
                                         "secondary", font=FONT_SMALL, padx=9)
         Tooltip(self.remember_btn, ("Save positions", "Remembers where each Growtopia window is now."))
         self.remember_btn.pack(side="right", padx=(6, 0))
 
-        self.arrange_btn = make_button(header, "Arrange", self.arrange_windows,
+        self.arrange_btn = make_button(controls, "Arrange", self.arrange_windows,
                                        "secondary", font=FONT_SMALL, padx=9)
         Tooltip(self.arrange_btn, ("Arrange windows", "Moves Growtopia windows back to their saved positions."))
         self.arrange_btn.pack(side="right", padx=(6, 0))
 
-        self.open_instances_btn = make_button(header, "Open instances", self.open_instances_menu,
+        self.open_instances_btn = make_button(controls, "Open instances", self.open_instances_menu,
                                               "secondary", font=FONT_SMALL, padx=9)
         Tooltip(self.open_instances_btn, ("Open instances", "Choose to open 2, 3, or 4 Growtopia windows."))
         self.open_instances_btn.pack(side="right", padx=(6, 0))
 
         self.player_selector = Segmented(
-            header, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
+            controls, (("1", 1), ("2", 2), ("3", 3), ("4", 4)), self.players,
             lambda: self.set_players(self.players.get()), padx=10, font=FONT_SMALL, emphasize_selection=True
         )
         self.player_selector.pack(side="right", padx=(6, 0))
         Tooltip(self.player_selector, ("Players", "Choose how many players the suite will play and arrange windows for."))
 
-        self.hotkey_switch = ToggleSwitch(header, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
+        self.hotkey_switch = ToggleSwitch(controls, self.hotkeys_var, self._on_hotkeys_toggle, label="Hotkeys")
         self.hotkey_switch.pack(side="right", padx=(6, 0))
         Tooltip(self.hotkey_switch, ("Hotkeys", "Enable or disable global playback hotkeys."))
 
-        self.reset_layout_btn = make_button(header, "Reset layout", self.reset_view_layout,
-                                            "ghost", font=FONT_SMALL, padx=9)
-        self.reset_layout_btn.pack(side="right", padx=(6, 0))
-        Tooltip(self.reset_layout_btn, ("Reset layout", "Restores the library, piano, and player boxes to their default layout."))
+        def fit_toolbar(event):
+            compact = event.width < 600
+            for button in (self.open_instances_btn, self.arrange_btn, self.remember_btn):
+                button.config(padx=4 if compact else 9)
+            for button in self.player_selector.buttons.values():
+                button.config(padx=5 if compact else 10)
+            required = sum(widget.winfo_reqwidth() for widget in (title, controls, self.view_btn, self.menu_btn)) + 22
+            if event.width < required:
+                controls.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+            else:
+                controls.grid(row=0, column=1, columnspan=1, sticky="", pady=0)
 
-        self.player_boxes_btn = make_button(
-            header, "Hide players" if self.show_player_boxes_var.get() else "Show players",
-            self._toggle_player_boxes, "ghost", font=FONT_SMALL, padx=9
-        )
-        self.player_boxes_btn.pack(side="right", padx=(6, 0))
-        Tooltip(self.player_boxes_btn, lambda: (
-            "Hide player boxes" if self.show_player_boxes_var.get() else "Show player boxes",
-            "Hiding the player boxes gives the piano more space. The song and map library stays visible."
-        ))
-
-        self.library_toggle_btn = make_button(
-            header, "Hide library" if self.show_library_var.get() else "Show library",
-            self._toggle_library_visibility, "ghost", font=FONT_SMALL, padx=9
-        )
-        self.library_toggle_btn.pack(side="right", padx=(6, 0))
-        Tooltip(self.library_toggle_btn, lambda: (
-            "Hide library" if self.show_library_var.get() else "Show library",
-            "Hides or restores the song and note-map list."
-        ))
+        header.bind("<Configure>", fit_toolbar)
 
         body = tk.Frame(root, bg=T["BG"]); body.pack(fill="both", expand=True, padx=18, pady=(0, 12))
         left = tk.Frame(body, bg=T["BG"], width=300)
@@ -3810,11 +4047,13 @@ class App:
 
         self.content_frame = tk.Frame(right, bg=T["BG"])
         self.content_frame.pack(fill="both", expand=True, pady=(0, 8))
-        self.piano = PianoView(self.content_frame, height=180)
+        self.piano = PianoView(self.content_frame, height=180, scene=self.scene)
+        self.piano.zoom = clamp(self.settings["piano_zoom"], 50, 300)
+        self.piano.on_zoom = self._on_piano_zoom
         self.piano.pack(fill="both", expand=True)
         self.piano.on_scrub = self.scrub
         self.piano.on_audio_error = lambda: self.status("Piano preview needs a Windows MIDI output.", "warn")
-        self.piano_tip = Tooltip(self.piano, ("Piano display", "Click a key to hear it. Scroll or drag to move through the song."),
+        self.piano_tip = Tooltip(self.piano, ("Piano display", "Ctrl + scroll to change note spacing. Scroll or drag to seek. Click a key to hear it."),
                                  delay=700)
         self.boxes_frame = tk.Frame(self.content_frame, bg=T["BG"], height=135)
         if self.show_player_boxes_var.get():
@@ -3848,7 +4087,8 @@ class App:
         self.lbl_time = tk.Label(r, text="00:00", bg=T["CARD"], fg=T["MUTED"], font=("Consolas", 10), width=6)
         self.lbl_time.pack(side="left")
         self.progress_var = tk.DoubleVar(value=0)
-        self.progress_scale = ttk.Scale(r, from_=0, to=1, orient="horizontal", variable=self.progress_var, state="disabled")
+        self.progress_scale = ttk.Scale(r, from_=0, to=1, orient="horizontal", variable=self.progress_var,
+                                        style=self.seek_style, state="disabled")
         self.progress_scale.pack(side="left", fill="x", expand=True, padx=8)
         self.progress_scale.bind("<Enter>", lambda e: e.widget.state(["user1"]), add="+")
         self.progress_scale.bind("<Leave>", lambda e: e.widget.state(["!user1"]), add="+")
@@ -3876,13 +4116,9 @@ class App:
         self._update_controls(Engine.IDLE)
         self._cache_accent_widgets()
 
-    def _toggle_library_visibility(self):
-        self.show_library_var.set(not self.show_library_var.get())
-        self._apply_view_visibility()
-
-    def _toggle_player_boxes(self):
-        self.show_player_boxes_var.set(not self.show_player_boxes_var.get())
-        self._apply_view_visibility()
+    def _on_piano_zoom(self, percent):
+        self.settings["piano_zoom"] = percent
+        self.status(f"Note spacing  {percent}%   ·   Ctrl + scroll to adjust", "info")
 
     def _apply_view_visibility(self):
         if self.show_library_var.get():
@@ -3900,16 +4136,12 @@ class App:
         self.settings["show_library"] = bool(self.show_library_var.get())
         self.settings["show_player_boxes"] = bool(self.show_player_boxes_var.get())
         self.settings.save()
-        self.library_toggle_btn.config(
-            text="Hide library" if self.show_library_var.get() else "Show library"
-        )
-        self.player_boxes_btn.config(
-            text="Hide players" if self.show_player_boxes_var.get() else "Show players"
-        )
         self.fit_height()
         self._refresh_toggles()
 
     def reset_view_layout(self):
+        self.piano.zoom = self.settings["piano_zoom"] = 100
+        self._last_piano = None
         self.show_library_var.set(True)
         self.show_player_boxes_var.set(True)
         self._apply_view_visibility()
@@ -3957,6 +4189,7 @@ class App:
         toggle(playback, "Enable global hotkeys (9, 8, 0, - and =)", self.hotkeys_var, self._on_hotkeys_toggle)
 
         view = section("View")
+        self.view_menu = view
         toggle(view, "Show library panel", self.show_library_var, self._apply_view_visibility)
         toggle(view, "Show player boxes", self.show_player_boxes_var, self._apply_view_visibility)
         action(view, "Reset layout", self.reset_view_layout)
@@ -4002,10 +4235,12 @@ class App:
             label = f"●   {name}"
             if name in ANIMATED_THEMES:
                 target = animated_themes
-            elif name in ("Classic Purple", "White", "Red", "Orange", "Yellow", "Green", "Blue", "Black & White"):
-                target = solid_themes
+            elif name in SCENES:
+                scenes.add_command(label=f"  {name}", image=self.scene_icons.get(name), compound="left",
+                                   foreground=T["TEXT"], command=lambda n=name: self.apply_theme(preset=n))
+                continue
             else:
-                target = scenes
+                target = solid_themes
             target.add_command(label=label, foreground=palette["ACCENT"],
                                command=lambda n=name: self.apply_theme(preset=n))
         action(appearance, "Custom accent…", self.choose_custom_theme)
@@ -4062,6 +4297,10 @@ class App:
     def _show_main_menu(self):
         self.menu.tk_popup(self.menu_btn.winfo_rootx(),
                            self.menu_btn.winfo_rooty() + self.menu_btn.winfo_height())
+
+    def _show_view_menu(self):
+        self.view_menu.tk_popup(self.view_btn.winfo_rootx(),
+                                self.view_btn.winfo_rooty() + self.view_btn.winfo_height())
 
     def _refresh_toggles(self):
         for target, idx, text, var in self._toggles:
@@ -4167,6 +4406,7 @@ class App:
             self.settings["custom_palette"] = {
                 key: THEME[key] for key in ("BG", "CARD", "PANEL", "PANEL_DARK", "BORDER", "TEXT", "MUTED")
             }
+            apply_custom_palette(self.settings["custom_palette"])
         self.settings["accent"] = c
         self.settings["theme_preset"] = preset or "Custom"
         apply_player_palette(self.settings["player_palette"], self.settings["theme_preset"])
@@ -5120,6 +5360,9 @@ class App:
             for box in self.boxes[:track_count]:
                 box.tick(shown)
             now = time.monotonic()
+            if self.settings["theme_preset"] in SCENES and now >= self._scene_next:
+                self._scene_next = now + 0.08
+                self.piano.animate_scene(now)
             if self.settings["theme_preset"] in ANIMATED_THEMES and now >= self._rainbow_next:
                 self._rainbow_next = now + 0.22
                 menus_open = False
