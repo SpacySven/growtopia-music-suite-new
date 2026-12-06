@@ -458,7 +458,8 @@ class Settings:
         "fix_size": True,                  # resize a game window to its map's size when starting
         "slots": [],                       # remembered window positions, one [x, y, w, h] per player
         "favorites": [],                  # favorite song/map paths
-        "favorites_only": False,           # show only starred songs and maps
+        "favorites_only": False,           # show only starred songs
+        "map_favorites_only": False,       # show only starred note maps
         "allow_song_delete": False,         # expose permanent song deletion in the library menu
         "replace_same_name": False,          # replace different MIDI data at an existing generated name
         "midi_generate_players": [1, 2, 3, 4], # player counts to generate when importing MIDI
@@ -487,6 +488,9 @@ class Settings:
         for k, default in self.DEFAULTS.items():
             if k in raw and type(raw[k]) is type(default):
                 self.data[k] = raw[k]
+        if "map_favorites_only" not in raw:
+            # Earlier releases shared a single filter between both lists.
+            self.data["map_favorites_only"] = self.data["favorites_only"]
         generated = raw.get("midi_generate_players")
         if not isinstance(generated, list):
             if raw.get("generate_all_player_versions") is False:
@@ -1884,6 +1888,7 @@ class ToggleSwitch(tk.Frame):
 
 class PianoPreview:
     """Play short, overlapping piano notes through the Windows MIDI synthesizer."""
+    VELOCITY = 42
 
     def __init__(self, widget):
         self.widget = widget
@@ -1905,7 +1910,7 @@ class PianoPreview:
         if pitch in self.pending:
             self.widget.after_cancel(self.pending[pitch])
             self._release(pitch)
-        if midi.midiOutShortMsg(self.device, 0x90 | (pitch << 8) | (82 << 16)):
+        if midi.midiOutShortMsg(self.device, 0x90 | (pitch << 8) | (self.VELOCITY << 16)):
             self.close()
             return False
         self.pending[pitch] = self.widget.after(480, lambda: self._release(pitch))
@@ -1932,7 +1937,7 @@ class PianoView(tk.Canvas):
     that plays them (red, blue, green), and the key lights up in that colour at the moment of the click.
     It grows with the window. Scroll (or drag) over it to look through the song."""
     COLS = len(NATURALS)
-    LOOKAHEAD = 1.5               # seconds of song you can see falling
+    PIXELS_PER_SECOND = 82.0      # Taller views reveal more music at the same scale.
     WHITE, WHITE_SHADE, BLACK = "#e4deee", "#c3b9d2", "#16131c"
     LANES = ("#0b0910", "#0f0c15")
 
@@ -1941,7 +1946,7 @@ class PianoView(tk.Canvas):
                          highlightbackground=THEME["BORDER"], cursor="arrow")
         self.players = 1
         self.data = [([], []) for _ in range(4)]          # per player: sorted times, key slots
-        self.colw, self.fall_h, self.key_h, self.black_h, self.note_h, self.pps = 30.0, 80, 46, 28, 8, 55.0
+        self.colw, self.fall_h, self.key_h, self.black_h, self.note_h = 30.0, 80, 46, 28, 11
         self._size, self._pos = (0, 0), 0.0
         self.white_ids, self.white_shade, self.black_ids = [], [], {}
         self.on_scrub = None                              # function(seconds): move through the song
@@ -2011,7 +2016,7 @@ class PianoView(tk.Canvas):
                 return
             self._pressed_slot = None
         if self.on_scrub and self._drag_y is not None:
-            self.on_scrub((e.y - self._drag_y) / self.pps)           # pull the notes down = later in the song
+            self.on_scrub((e.y - self._drag_y) / self.PIXELS_PER_SECOND)
             self._drag_y = e.y
 
     # ---- data ----
@@ -2052,8 +2057,6 @@ class PianoView(tk.Canvas):
         self.key_h = int(clamp(h * 0.32, 44, 90))
         self.black_h = int(self.key_h * 0.62)
         self.fall_h = h - self.key_h
-        self.pps = self.fall_h / self.LOOKAHEAD
-        self.note_h = int(clamp(self.fall_h / 9, 8, 14))
         self.colw = cw = w / self.COLS
         self.delete("all")
         self.white_ids, self.white_shade, self.black_ids = [], [], {}
@@ -2101,15 +2104,14 @@ class PianoView(tk.Canvas):
         kind, at = slot
         cw = self.colw
         if kind == "white":
-            inset = min(2, cw * 0.06)
-            return at * cw + inset, (at + 1) * cw - inset
+            return at * cw + 0.5, (at + 1) * cw - 0.5
         c, bw = (at + 0.5) * cw, cw * 0.62
         return c - bw / 2, c + bw / 2
 
     def _note(self, x1, x2, y, color, dt, lane_bg):
         """A two-tone falling note whose rounded nose reaches the key on the beat."""
         mid = (x1 + x2) / 2
-        width = max(1.0, (x2 - x1) * 0.86)
+        width = max(1.0, x2 - x1)
         x1, x2 = mid - width / 2, mid + width / 2
         top = y - self.note_h * 1.8
         fade = clamp(y / 20, 0.35, 1)
@@ -2132,12 +2134,12 @@ class PianoView(tk.Canvas):
             return
         fh = self.fall_h
         self.delete("n")
-        lit, blocks = {}, []
+        lit, naturals, accidentals = {}, {}, {}
         for p in range(self.players):
             times, slots = self.data[p] if p < len(self.data) else ([], [])
             color = PLAYER_COLORS[p]
             lo = bisect.bisect_left(times, pos - 0.22)
-            hi = bisect.bisect_right(times, pos + self.LOOKAHEAD + 0.05)
+            hi = bisect.bisect_right(times, pos + fh / self.PIXELS_PER_SECOND)
             for i in range(lo, hi):
                 dt = times[i] - pos
                 if dt <= 0:                                   # just played: light the key
@@ -2149,7 +2151,9 @@ class PianoView(tk.Canvas):
                         elif f == previous[0] and color not in previous[1]:
                             previous[1].append(color)
                 else:
-                    blocks.append((dt, slots[i], color))
+                    slot = slots[i]
+                    group = naturals if slot[0] == "white" else accidentals
+                    group.setdefault((slot, round(dt, 2)), []).append((dt, color))
         if self._preview_slot is not None:
             lit[self._preview_slot] = (1.0, [THEME["ACCENT"]])
         for (kind, at), (f, colors) in lit.items():
@@ -2164,16 +2168,14 @@ class PianoView(tk.Canvas):
                                  fill=blend(bg, color, f), tags="n")
         # every note is full size and centred on its key. Only when two players hit the very same key at
         # the very same moment do they share it (side by side), so both colours can still be seen.
-        naturals, accidentals = {}, {}
-        for dt, slot, color in blocks:
-            group = naturals if slot[0] == "white" else accidentals
-            group.setdefault((slot, round(dt, 2)), []).append((dt, color))
         # Draw narrow accidentals in front, just as on the keyboard.
         for (slot, _), members in (naturals | accidentals).items():
             x1, x2 = self._lane(slot)
             sub = (x2 - x1) / len(members)
             for k, (dt, color) in enumerate(members):
-                self._note(x1 + k * sub + 0.5, x1 + (k + 1) * sub - 0.5, fh - dt * self.pps, color, dt, self.LANES[int(slot[1]) % 2])
+                y = fh - dt * self.PIXELS_PER_SECOND
+                self._note(x1 + k * sub + 0.5, x1 + (k + 1) * sub - 0.5,
+                           y, color, dt, self.LANES[int(slot[1]) % 2])
         for i, rid in enumerate(self.white_ids):
             hit = lit.get(("white", i))
             self.itemconfig(rid, fill=blend(self.WHITE, hit[1][0], hit[0]) if hit else self.WHITE)
@@ -2999,17 +3001,13 @@ class LibraryPanel(tk.Frame):
         self.filter_var = tk.IntVar(value=int(app.settings["filter"]))
         self.style_var = tk.StringVar(value=app.settings["style_filter"])
         self.favorites_only = tk.BooleanVar(value=bool(app.settings["favorites_only"]))
+        self.map_favorites_only = tk.BooleanVar(value=app.settings["map_favorites_only"])
 
         self.columnconfigure(0, weight=1)
         for list_row in (3, 6):
             self.rowconfigure(list_row, weight=1, uniform="library_lists")
         head = self._heading(0, "Songs")
-        self.favorite_filter = tk.Checkbutton(head, text="★", variable=self.favorites_only, command=self._on_favorites_filter,
-                                               bg=THEME["CARD"], fg=THEME["TEXT"], selectcolor=THEME["PANEL"],
-                                               activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
-                                               font=FONT_BOLD, highlightthickness=0, cursor="hand2")
-        self.favorite_filter.pack(side="right", padx=(6, 0))
-        Tooltip(self.favorite_filter, ("Favorites only", "Show only songs and maps marked as favorites."))
+        self.favorite_filter = self._favorite_filter(head, "songs", self.favorites_only, "favorites_only", self._fill)
         player_filter = Segmented(head, (("All", 0), ("1P", 1), ("2P", 2), ("3P", 3), ("4P", 4)),
                                   self.filter_var, self._on_filter, padx=8)
         player_filter.pack(side="right")
@@ -3049,15 +3047,12 @@ class LibraryPanel(tk.Frame):
         self.lbl_empty.grid_remove()
 
         head = self._heading(5, "Note maps")
+        self.map_favorite_filter = self._favorite_filter(
+            head, "note maps", self.map_favorites_only, "map_favorites_only", self._fill_maps)
         new_map_btn = make_button(head, "New map", app.open_calibrator, "secondary", font=FONT_SMALL)
         new_map_btn.pack(side="right")
         Tooltip(new_map_btn, ("New map", "Create and save a note map for the Growtopia window."))
-        self.map_star = make_button(head, "☆", self._favorite_selected_map, "secondary", font=FONT_SMALL, padx=8)
-        self.map_star.pack(side="right", padx=(0, 6))
-        self.map_star.set_enabled(False, "secondary")
-        Tooltip(self.map_star, ("Favorite note map", "Select a map, then click the star to add or remove it from favorites."))
         self.map_tree = self._tree(6, "type", "Coordinates")
-        self.map_tree.bind("<<TreeviewSelect>>", self._update_map_star)
         self.map_tree.bind("<Double-1>", lambda e: self._on_double(self.map_tree, e, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Return>", lambda e: self._activate(self.map_tree, None, self.map_items, self.app.load_map_entry))
         self.map_tree.bind("<Button-3>", self._popup_map)
@@ -3134,11 +3129,19 @@ class LibraryPanel(tk.Frame):
         self.tree.focus_set()
         self._fill()
 
-    def _on_favorites_filter(self):
-        self.app.settings["favorites_only"] = bool(self.favorites_only.get())
-        self.app.settings.save()
-        self._fill(force=True)
-        self._fill_maps()
+    def _favorite_filter(self, head, label, variable, setting, refresh):
+        def toggle():
+            self.app.settings[setting] = variable.get()
+            self.app.settings.save()
+            refresh()
+
+        button = tk.Checkbutton(head, text="★", variable=variable, command=toggle,
+                                bg=THEME["CARD"], fg=THEME["TEXT"], selectcolor=THEME["PANEL"],
+                                activebackground=THEME["CARD"], activeforeground=THEME["TEXT"],
+                                font=FONT_BOLD, highlightthickness=0, cursor="hand2")
+        button.pack(side="right", padx=(6, 0))
+        Tooltip(button, ("Favorites only", f"Show only favorite {label}. Right-click an item to mark it as a favorite."))
+        return button
 
     def _on_filter(self):
         self.app.settings["filter"] = int(self.filter_var.get())
@@ -3196,7 +3199,7 @@ class LibraryPanel(tk.Frame):
         self.map_items = {}
         self.map_tree.delete(*self.map_tree.get_children())
         for n, e in enumerate(self.maps):
-            if self.favorites_only.get() and not self._is_favorite(e):
+            if self.map_favorites_only.get() and not self._is_favorite(e):
                 continue
             iid = f"m{n}"
             self.map_items[iid] = e
@@ -3204,18 +3207,6 @@ class LibraryPanel(tk.Frame):
             if selected and selected.path == e.path:
                 self.map_tree.selection_set(iid)
                 self.map_tree.see(iid)
-        self._update_map_star()
-
-    def _update_map_star(self, _event=None):
-        entry = self._entry_at(self.map_tree, self.map_items)
-        starred = entry is not None and self._is_favorite(entry)
-        self.map_star.config(text="★" if starred else "☆")
-        self.map_star.set_enabled(entry is not None, "primary" if starred else "secondary")
-
-    def _favorite_selected_map(self):
-        entry = self._entry_at(self.map_tree, self.map_items)
-        if entry is not None:
-            self._toggle_favorite(entry)
 
     # ---- mouse and keys ----
     def _entry_at(self, tree, items, event=None):
