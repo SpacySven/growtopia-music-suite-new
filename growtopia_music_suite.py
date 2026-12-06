@@ -66,7 +66,7 @@ except Exception:
 
 APP_NAME = "Growtopia Music Suite"
 APP_VERSION = "1.0"
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 
 # ---------------------------
 # 2. VISUAL THEME
