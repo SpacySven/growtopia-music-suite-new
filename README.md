@@ -2,6 +2,9 @@
 
 A Windows music player for playing songs in Growtopia with a keytar. Supports one to four players.
 
+<img width="1120" height="666" alt="download" src="https://github.com/user-attachments/assets/56b1d4b4-c458-4e70-97ec-e550a6be6004" />
+
+
 ## Install
 
 1. Install Python from [python.org](https://www.python.org/downloads/) and enable **Add python.exe to PATH**.
