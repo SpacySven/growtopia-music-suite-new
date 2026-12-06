@@ -16,13 +16,13 @@ Open Growtopia in windowed mode and equip your keytar. In **New map**, choose th
 
 Press **9** to test the scale and **0** to stop. Name your map and click **Save and use**.
 
-![Adjusting the grid to 32 pixels and naming a keytar map](docs/images/note-map.gif)
+<img width="628" height="504" alt="note-map" src="https://github.com/user-attachments/assets/172fdf50-3fa1-45c3-8fed-f8108acaaa3b" />
 
 ## Play a song
 
 Choose **Import MIDI**, select the player count and style, then import the file. Double-click a song and load a note map for each player. Press **Start** or **9**.
 
-![Two players sharing a song, with each part shown in a different color](docs/images/playback.gif)
+<img width="780" height="488" alt="playback" src="https://github.com/user-attachments/assets/d303b03e-7db0-4373-bb18-d320b521b3a5" />
 
 Right-click a song or map to mark it as a favorite. Each **★** filters its own list. When the library is hidden, use **Choose song** or **Ctrl + F**.
 
